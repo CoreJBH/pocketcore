@@ -2,6 +2,69 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 23 — the node's live P2P pulse
+
+Built on 2026-11-29 from `main` at `9bf5493` (tag `v1.0.1`). The app gains one
+card in the NODE tab that says what the node is doing right now - the rates, a
+one-second sparkline of the last minute, the P2P messages Core itself logged and
+a per-peer rate on every row - and changes nothing else: the daemon, the package
+name, `targetSdk` 36 and the release signing are the same files and the same key
+as versionCode 22.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.0.1 (versionCode 23) |
+| Release APK | `pocketcore-1.0.1-release-vc23.apk`, 8,486,395 bytes, SHA-256 `b964440993f8c6ff6c8011895133fd70bb7c591101bdf94bcf1b6bb1c374f382` |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; APK Signature Scheme v2, read back out of the published file) |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged, the same file as versionCode 22) |
+| Native alignment | ELF `LOAD` segments `Align 0x4000` (16 KB pages) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17, Kotlin 2.0.21 |
+| Lint | 0 errors, 15 warnings, 3 information in `lintDebug` (`abortOnError = true`) |
+| Unit tests | 340 passing in `testDebugUnitTest` (299 before this build) |
+| Play bundle | none - `alpha` keeps the versionCode 22 bundle that is in its 14-day private test |
+
+The release checklist was `:app:testDebugUnitTest :app:lintDebug
+:app:assembleRelease`, all green, and `verify-english.py` reports nothing new (the
+Korean summary at the end of `PRIVACY.md` is the one intended exception,
+unchanged since versionCode 21). The published file was read back after upload:
+its SHA-256 is the one in the table, its `lib/arm64-v8a/libbitcoind.so` hashes to
+the versionCode 22 value, and the certificate in its signing block is the release
+key above, so the tag, the artifact and the release notes agree rather than the
+release notes being taken on their own word.
+
+### The card
+
+**Every number is the daemon's.** `IN` / `OUT` KB/s are the difference between
+two reads of Core's own counters - `getnettotals` for the totals, `getpeerinfo`
+for the per-peer split - divided by the measured interval and smoothed
+(`LivePulse`). A call that fails leaves the previous measurement in place; it
+does not report a zero nobody measured, and an idle node therefore draws a flat
+line rather than an invented curve. The sparkline is the recorded samples scaled
+to the window's own peak, so it shows shape and never claims an absolute rate it
+did not read. `TX/s` counts the transactions Core logged as accepted over the
+same window.
+
+**The message lines are Core's own.** Each of the four lines the card draws is a
+line `bitcoind` wrote to `debug.log` (`PulseLog`): a transaction offered or
+accepted with the message size Core logged, `getdata`, a ping and its pong, a new
+block with its height - each carrying that peer's measured round trip
+(`getpeerinfo` `pingtime`). The engine keeps the six most recent events and the
+card draws four, so a burst does not blink past unread.
+
+**The log is on only while you watch.** The `net` and `mempool` categories the
+message lines come from are off by default in Core 32.1. `NodeController` turns
+them on with the `logging` RPC while the card is on screen and off again when the
+NODE tab is left or the node stops, because a synced node writes several such
+lines a second and would otherwise fill a pocketed phone's `debug.log`. The
+sampler follows the same rule: once a second while the tab is on screen, once
+every five seconds otherwise (`PULSE_BACKGROUND_INTERVAL_MS`), and only while the
+node is `RUNNING`.
+
+**A peer row can be read at a glance.** Every peer carries its own down/up rate
+and a dot that lights while that peer is moving bytes and goes out by itself when
+the sampler stops, so the card never shows a peer as busy from a stale sample.
+
 ## versionCode 22 — API 36 and two failures that said nothing
 
 Built on 2026-11-24 from `main`. The daemon is unchanged, byte for byte; the

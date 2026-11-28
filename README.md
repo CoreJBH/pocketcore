@@ -21,7 +21,7 @@ execution and every ECDSA/Schnorr signature check run inside the unmodified
 Bitcoin Core source, built for `aarch64-linux-android`, on the device in your
 hand.
 
-**Download.** Grab `pocketcore-1.0.0-release-v21.apk` from
+**Download.** Grab `pocketcore-1.0.1-release-vc23.apk` from
 [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and install it
 (allow "install unknown apps" for the app you open it with). It is the
 release-signed build, `com.corejbh.pocketcore` - the same app ID and the same
@@ -289,7 +289,7 @@ verify-english.py              fails if any non-English text enters the repo
 
 ## Install
 
-1. Download `pocketcore-1.0.0-release-v21.apk` from
+1. Download `pocketcore-1.0.1-release-vc23.apk` from
    [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and copy it
    to the phone, or build it yourself with `./gradlew :app:assembleRelease`
    (which needs `keystore/keystore.properties`, see below).
@@ -317,12 +317,15 @@ cannot change what runs. GitHub only lets a token with the `workflows` scope
 add a file under `.github/workflows/`, so the repository keeps it in `docs/ci/`
 and the owner installs it there once.
 
-The current release APK is `pocketcore-1.0.0-release-v21.apk`, 8,499,267 bytes
+The current release APK is `pocketcore-1.0.1-release-vc23.apk`, 8,486,395 bytes
 with SHA-256
-`09cd37caafa58bbd3ba65d597b1e3a1d0df485d34dfccb3ce8b987bbecfaf003`; the full
+`b964440993f8c6ff6c8011895133fd70bb7c591101bdf94bcf1b6bb1c374f382`; the full
 build record, including the bundled daemon's own hash, is in
 [docs/BUILD-RECORD.md](docs/BUILD-RECORD.md) and can be reproduced from the
-source with `./gradlew :app:assembleRelease`.
+source with `./gradlew :app:assembleRelease`. The Play `alpha` track still runs
+versionCode 22 in its 14-day private test, so this GitHub APK is one versionCode
+ahead of what Play serves; both are signed with the same key, and the Play build
+catches up when the next bundle is uploaded.
 
 ## Configuration the app writes
 
