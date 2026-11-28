@@ -24,10 +24,11 @@ as versionCode 22.
 | Unit tests | 340 passing in `testDebugUnitTest` (299 before this build) |
 | Play bundle | none - `alpha` keeps the versionCode 22 bundle that is in its 14-day private test |
 
-The release checklist was `:app:testDebugUnitTest :app:lintDebug
-:app:assembleRelease`, all green, and `verify-english.py` reports nothing new (the
-Korean summary at the end of `PRIVACY.md` is the one intended exception,
-unchanged since versionCode 21). The published file was read back after upload:
+The release checks that ran were `:app:testDebugUnitTest` (340 tests),
+`:app:lintDebug` (0 errors) and `:app:assembleRelease`, all green, and
+`verify-english.py` reports nothing new (the Korean summary at the end of
+`PRIVACY.md` is the one intended exception, unchanged since versionCode 21).
+The published file was read back after upload:
 its SHA-256 is the one in the table, its `lib/arm64-v8a/libbitcoind.so` hashes to
 the versionCode 22 value, and the certificate in its signing block is the release
 key above, so the tag, the artifact and the release notes agree rather than the
