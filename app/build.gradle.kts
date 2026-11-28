@@ -126,6 +126,17 @@ android {
         applicationId = "com.corejbh.pocketcore"
         minSdk = 26
         targetSdk = 36
+        // versionCode 23: the node's live P2P pulse. The NODE tab gains a card
+        // between START / STOP and PEERS that shows what Core is doing right now:
+        // IN / OUT KB/s from getnettotals, TX/s and the last four P2P messages
+        // from debug.log, and a one-second sparkline of the last minute; every
+        // peer row carries its own down/up rate and a dot that lights while that
+        // peer moves bytes. Each rate is the difference between two reads of
+        // Core's own counters, smoothed, and a failed call keeps the previous
+        // measurement rather than reporting a zero nobody measured. `net` and
+        // `mempool` logging is turned on only while the card is on screen, so a
+        // week in a pocket writes no verbose log. versionName moves to 1.0.1; the
+        // daemon, the package and the signing are unchanged.
         // versionCode 22: API 36 and two silent failures. compileSdk and targetSdk
         // move to 36 (Android 16) with AGP 8.11.1 and Gradle 8.13, which is the
         // level Google Play requires of an app bundle uploaded after 2026-08-31;
@@ -335,8 +346,8 @@ android {
         // bitmap) and launcher art rebuilt inside the 66dp adaptive-icon safe zone.
         // versionCode 2: edge-to-edge insets fix, launch splash, colorized
         // status card, midnight-blue theme and the blue launcher icon.
-        versionCode = 22
-        versionName = "1.0.0"
+        versionCode = 23
+        versionName = "1.0.1"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary().

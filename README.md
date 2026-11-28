@@ -3,7 +3,7 @@
 **A real Bitcoin Core full node in your pocket. Every block checked by SHA-256d and libsecp256k1 on your own phone — no wallet, no accounts, no servers, no fake node.**
 
 <p>
-  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.0.0" src="https://img.shields.io/badge/Android-APK%201.0.0-3ddc84?style=flat-square"></a>
+  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.0.1" src="https://img.shields.io/badge/Android-APK%201.0.1-3ddc84?style=flat-square"></a>
   <img alt="Bitcoin Core 32.1" src="https://img.shields.io/badge/Bitcoin%20Core-32.1-f7931a?style=flat-square">
   <img alt="libsecp256k1" src="https://img.shields.io/badge/signatures-libsecp256k1-38bdf8?style=flat-square">
   <img alt="BIP324 v2 transport" src="https://img.shields.io/badge/P2P-BIP324%20v2-38bdf8?style=flat-square">

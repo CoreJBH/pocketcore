@@ -1,0 +1,8 @@
+versionCode 23 - 1.0.1
+
+- New LIVE NODE PULSE card in the NODE tab: IN/OUT KB/s, TX/s and a one-second
+  sparkline of the last minute, read from the node's own counters.
+- The last four P2P messages Core really wrote (transactions, invs, pongs, new
+  blocks) scroll under the card; message logging runs only while you watch.
+- Every peer row now shows its own down/up rate and lights up while it moves
+  bytes.
