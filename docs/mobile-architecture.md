@@ -184,10 +184,12 @@ the lock without a special case. Touchpoint: `NodeService.acquireWakeLock` and
 
 **B. A slower poll when the screen is off and nothing is moving.** 2.2 s is for a
 screen that shows a height climbing; with the screen off and `blocks == headers`,
-15-30 s is the same information, and the notification only has to change when
-its text does (`NotificationCard.of` already produces a value that can be
-compared). Touchpoint: the poll delay in `NodeController.startPolling` and the
-`delay(900)` / `delay(2200)` pair.
+15-30 s is the same information. Touchpoint: the poll delay in
+`NodeController.startPolling` and the `delay(900)` / `delay(2200)` pair. What the
+poll cadence leaves out must not be confused with posting the card: since
+versionCode 25 every state change is posted through `startForeground`, because
+comparison against the last card (versionCode 24) let a card the user removed
+from the shade stay gone while the node kept running.
 
 The NODE tab's pulse card adds a second sampler of its own:
 `getnettotals` and `getpeerinfo` once a second, plus an incremental read of the

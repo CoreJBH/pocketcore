@@ -166,11 +166,11 @@ class NotificationCardTest {
     }
 
     @Test
-    fun aPulseSampleIsNotANotificationChange() {
-        // The state flow emits once a second while the pulse card is open. The
-        // service posts only when the card it builds changes, so a new sample has
-        // to leave this value alone - otherwise every second becomes a system
-        // call for a notification that says the same thing (versionCode 24).
+    fun aPulseSampleDrawsTheSameCard() {
+        // The state flow emits once a second while the pulse card is open. Since
+        // versionCode 25 the service posts on every emission, so nothing is saved
+        // here - this pins what the card says about the pulse, which is nothing:
+        // a new sample (or a new rate) redraws the same notification.
         val before = running(
             chain(blocks = 976_724, headers = 976_724, progress = 0.99999, initialBlockDownload = false)
         ).copy(pulse = LivePulse(inBps = 12_000.0, outBps = 4_000.0, updatedAt = 1_000L))
@@ -181,7 +181,7 @@ class NotificationCardTest {
     }
 
     @Test
-    fun aChangedBlockDoesChangeTheNotification() {
+    fun aChangedBlockDrawsADifferentCard() {
         val before = running(chain(blocks = 976_724, headers = 976_724, progress = 0.99999, initialBlockDownload = false))
         val after = before.copy(
             blockchain = chain(blocks = 976_725, headers = 976_725, progress = 0.99999, initialBlockDownload = false)

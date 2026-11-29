@@ -194,7 +194,10 @@ Every figure on these screens is an RPC answer from the phone's own node.
   (`#1E3A8A`) with a live progress bar while the chain downloads, and dark
   slate-navy (`#0F172A`) while paused. While Core is still downloading headers
   the card shows Core's own header percentage, read from `debug.log`, because RPC
-  reports `headers: 0` and `0.00%` until the header chain is committed.
+  reports `headers: 0` and `0.00%` until the header chain is committed. The card is
+  posted again on every state change, and the screen asks for it once more when the
+  app comes forward or the notification permission is granted, so a card removed
+  from the shade does not leave a running node looking unannounced.
 - **Midnight navy UI.** `#050912` canvas, `#0B1220` cards, `#1E293B` hairlines, a
   cyan-blue `#38BDF8` accent and monospaced tabular figures. Four tabs:
   `NODE`, `SYNC`, `EXPLORE`, `SETTINGS`; the debug log opens from SETTINGS.

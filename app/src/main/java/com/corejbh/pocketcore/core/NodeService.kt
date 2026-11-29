@@ -14,6 +14,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.corejbh.pocketcore.MainActivity
 import com.corejbh.pocketcore.R
@@ -33,19 +34,6 @@ class NodeService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var receiverRegistered = false
     private var connectivityManager: ConnectivityManager? = null
-
-    /**
-     * The card last posted, so an emission that would draw the same card is not
-     * posted again.
-     *
-     * The state flow emits for every refresh and every pulse sample, which is
-     * once a second while the NODE tab is open; the notification itself says
-     * nothing about the pulse, so rebuilding and posting it there was a system
-     * call a second for a card whose text had not changed (versionCode 24).
-     * Compared as the [NotificationCard] the notification is built from, not as
-     * the state: two states that draw the same card are the same notification.
-     */
-    private var postedCard: NotificationCard? = null
 
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -85,9 +73,7 @@ class NodeService : Service() {
         NodeController.init(applicationContext)
         createChannel()
         val state = NodeController.state.value
-        val card = NotificationCard.of(state)
-        startForeground(NOTIFICATION_ID, buildNotification(state, card))
-        postedCard = card
+        startForeground(NOTIFICATION_ID, buildNotification(state))
         syncWakeLock(state.status)
         registerReceivers()
         observeState()
@@ -100,6 +86,10 @@ class NodeService : Service() {
             scope.launch { NodeController.stop() }
             return START_NOT_STICKY
         }
+        // Every start command re-posts the card through `startForeground`
+        // ([updateNotification]), so a service that is already running and a
+        // notification that is no longer in the shade are both repaired by the
+        // command that asks for the node (versionCode 25).
         updateNotification(NodeController.state.value)
         syncWakeLock(NodeController.state.value.status)
         // Resuming a node that was running stays with the controller: it waits
@@ -133,15 +123,29 @@ class NodeService : Service() {
         }
     }
 
+    /**
+     * Posts the card for [state], whether or not it says something new.
+     *
+     * versionCode 24 posted only when the card it built differed from the last
+     * one, which saved a system call a second while the NODE tab was open. It also
+     * meant a card the user removed from the shade could stay gone: One UI lets an
+     * ongoing notification be dismissed while the service keeps running, and no
+     * later state drew a different card - so nothing was ever posted again, and a
+     * running node looked like it had no notification at all (versionCode 25).
+     *
+     * `startForeground` rather than `notify`: it posts the card and holds this
+     * service in the foreground, which is the fact the card exists to show, and it
+     * is the call that brings a dismissed notification back.
+     */
     private fun updateNotification(state: NodeUiState) {
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-        val card = NotificationCard.of(state)
-        if (card == postedCard) return
-        runCatching { manager.notify(NOTIFICATION_ID, buildNotification(state, card)) }
-            .onSuccess { postedCard = card }
+        runCatching { startForeground(NOTIFICATION_ID, buildNotification(state)) }
+            .onFailure { error ->
+                Log.w(TAG, "The node card could not be posted: ${error.message}")
+            }
     }
 
-    private fun buildNotification(state: NodeUiState, content: NotificationCard): Notification {
+    private fun buildNotification(state: NodeUiState): Notification {
+        val content = NotificationCard.of(state)
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             // One icon only: the small icon on the left. A large icon would be
             // drawn a second time on the right of the card (One UI), which the
@@ -156,8 +160,9 @@ class NodeService : Service() {
             .setColorized(true)
             .setColor(content.color)
             .setOngoing(true)
-            // The card is posted when what it says changes; the timestamp in the
-            // header is the refresh that changed it, without alerting again.
+            // The card is re-posted on every state change; the timestamp in the
+            // header is the refresh it reports, and the line below keeps those
+            // re-posts silent instead of alerting every second.
             .setOnlyAlertOnce(true)
             .setShowWhen(true)
             .setWhen(state.lastUpdated.takeIf { it > 0L } ?: System.currentTimeMillis())
@@ -263,6 +268,7 @@ class NodeService : Service() {
     }
 
     companion object {
+        private const val TAG = "PocketCore"
         private const val CHANNEL_ID = "node"
         private const val NOTIFICATION_ID = 41
 

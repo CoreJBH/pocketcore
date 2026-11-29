@@ -116,6 +116,20 @@ internal fun serviceErrorMessage(error: Throwable): String {
         "in the background: keep PocketCore open, allow its notifications, then press START again."
 }
 
+/**
+ * Whether a node in [status] is one the foreground service belongs to.
+ *
+ * STARTING and RUNNING are a daemon that must not be reclaimed while the screen
+ * is off, and WAITING is a node the user asked for that the Wi-Fi / charger gate
+ * is holding back - all three are states the ongoing card explains. A node that
+ * was stopped, is being stopped or has failed has nothing to keep alive and no
+ * card to show (versionCode 25).
+ */
+internal fun serviceShouldBeRunning(status: NodeStatus): Boolean = when (status) {
+    NodeStatus.STARTING, NodeStatus.RUNNING, NodeStatus.WAITING -> true
+    NodeStatus.STOPPED, NodeStatus.STOPPING, NodeStatus.ERROR -> false
+}
+
 data class SnapshotModel(
     val path: String? = null,
     val label: String? = null,
@@ -452,6 +466,25 @@ object NodeController {
         }
     }
 
+    /**
+     * Brings the foreground service - and with it the ongoing card - back for a
+     * node that is meant to be running (versionCode 25).
+     *
+     * A daemon can outlive its service: One UI lets the card be removed from the
+     * shade, a battery saver can retire the service, and the node then runs with
+     * nothing in the shade saying so. The screen asks for this whenever it comes
+     * forward ([com.corejbh.pocketcore.MainActivity.onStart]) and when the
+     * notification permission is granted, so coming back to the app restores the
+     * card at once instead of waiting for a state change that may never come.
+     * Nothing is started for a node that is not meant to run, and a service that
+     * is already there simply posts its card again.
+     */
+    fun ensureServiceRunning() {
+        if (!ready) return
+        if (!serviceShouldBeRunning(_state.value.status)) return
+        launchService()
+    }
+
     fun gateReason(context: Context = appContext): String? {
         val blocked = gateBlocker(context)
         // START NOW is a bypass for the start it asks for, not a permanent one:
@@ -553,7 +586,14 @@ object NodeController {
         scope.launch {
             awaitSettings()
             mutex.withLock {
-                if (node.isAlive()) return@withLock
+                if (node.isAlive()) {
+                    // Nothing is started - the daemon is there - but the service
+                    // that carries its card may not be, and a START pressed on a
+                    // running node is exactly when the user expects to see it
+                    // (versionCode 25).
+                    launchService()
+                    return@withLock
+                }
                 if (force) forceOverride = true
                 settings.setShouldRun(true)
                 autoRetried = false

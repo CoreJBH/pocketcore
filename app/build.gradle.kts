@@ -126,6 +126,18 @@ android {
         applicationId = "com.corejbh.pocketcore"
         minSdk = 26
         targetSdk = 36
+        // versionCode 25: the missing node card. versionCode 24 posted the
+        // foreground notification only when the card it draws had changed, which
+        // saved a system call a second - and also meant a card removed from the
+        // shade stayed removed: the service kept running, no later state drew a
+        // different card, and a RUNNING node looked like it had no notification at
+        // all. The comparison is gone: every state change is posted through
+        // `startForeground`, which also re-posts a card the system or the user
+        // dropped. The screen now restores the service as well - on `onStart`, when
+        // the notification permission is granted, and when START is pressed on an
+        // already running daemon - but only for STARTING, RUNNING or WAITING, so a
+        // node that was stopped gets no card back. versionName moves to 1.0.3; the
+        // daemon, the package and the signing are unchanged.
         // versionCode 24: the pulse card's motion. The sparkline is no longer a
         // polyline redrawn once a second: the line is a monotone cubic that slides
         // left by the frame instead of by the second, its peak eases to a new
@@ -357,8 +369,8 @@ android {
         // bitmap) and launcher art rebuilt inside the 66dp adaptive-icon safe zone.
         // versionCode 2: edge-to-edge insets fix, launch splash, colorized
         // status card, midnight-blue theme and the blue launcher icon.
-        versionCode = 24
-        versionName = "1.0.2"
+        versionCode = 25
+        versionName = "1.0.3"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary().

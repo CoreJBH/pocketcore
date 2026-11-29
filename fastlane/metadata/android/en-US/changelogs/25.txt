@@ -1,0 +1,8 @@
+versionCode 25 - 1.0.3
+
+- The node notification comes back on its own: if it is removed from the
+  shade while the node is running, it is posted again instead of staying
+  gone.
+- Opening the app, or allowing notifications, restores the card for a node
+  that is running, starting, or paused by the Wi-Fi / charger rule.
+- START on a node that is already running also restores its card.
