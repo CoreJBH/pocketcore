@@ -126,6 +126,17 @@ android {
         applicationId = "com.corejbh.pocketcore"
         minSdk = 26
         targetSdk = 36
+        // versionCode 24: the pulse card's motion. The sparkline is no longer a
+        // polyline redrawn once a second: the line is a monotone cubic that slides
+        // left by the frame instead of by the second, its peak eases to a new
+        // scale, and a new sample rises into place instead of landing as a wall.
+        // The log lines push the column down rather than being swapped, and the
+        // rates - the card's and each peer's - travel to their new values. Two
+        // things behind the card are fixed with it: the foreground notification is
+        // posted only when the card it draws actually changed (the state emits
+        // every second now), and the card's one-second sampling stops when the app
+        // goes to the background, not just when another tab is opened. versionName
+        // moves to 1.0.2; the daemon, the package and the signing are unchanged.
         // versionCode 23: the node's live P2P pulse. The NODE tab gains a card
         // between START / STOP and PEERS that shows what Core is doing right now:
         // IN / OUT KB/s from getnettotals, TX/s and the last four P2P messages
@@ -346,8 +357,8 @@ android {
         // bitmap) and launcher art rebuilt inside the 66dp adaptive-icon safe zone.
         // versionCode 2: edge-to-edge insets fix, launch splash, colorized
         // status card, midnight-blue theme and the blue launcher icon.
-        versionCode = 23
-        versionName = "1.0.1"
+        versionCode = 24
+        versionName = "1.0.2"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary().

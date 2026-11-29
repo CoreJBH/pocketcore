@@ -34,6 +34,19 @@ class NodeService : Service() {
     private var receiverRegistered = false
     private var connectivityManager: ConnectivityManager? = null
 
+    /**
+     * The card last posted, so an emission that would draw the same card is not
+     * posted again.
+     *
+     * The state flow emits for every refresh and every pulse sample, which is
+     * once a second while the NODE tab is open; the notification itself says
+     * nothing about the pulse, so rebuilding and posting it there was a system
+     * call a second for a card whose text had not changed (versionCode 24).
+     * Compared as the [NotificationCard] the notification is built from, not as
+     * the state: two states that draw the same card are the same notification.
+     */
+    private var postedCard: NotificationCard? = null
+
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             NodeController.onEnvironmentChanged()
@@ -71,8 +84,11 @@ class NodeService : Service() {
         super.onCreate()
         NodeController.init(applicationContext)
         createChannel()
-        startForeground(NOTIFICATION_ID, buildNotification(NodeController.state.value))
-        syncWakeLock(NodeController.state.value.status)
+        val state = NodeController.state.value
+        val card = NotificationCard.of(state)
+        startForeground(NOTIFICATION_ID, buildNotification(state, card))
+        postedCard = card
+        syncWakeLock(state.status)
         registerReceivers()
         observeState()
     }
@@ -119,11 +135,13 @@ class NodeService : Service() {
 
     private fun updateNotification(state: NodeUiState) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        runCatching { manager.notify(NOTIFICATION_ID, buildNotification(state)) }
+        val card = NotificationCard.of(state)
+        if (card == postedCard) return
+        runCatching { manager.notify(NOTIFICATION_ID, buildNotification(state, card)) }
+            .onSuccess { postedCard = card }
     }
 
-    private fun buildNotification(state: NodeUiState): Notification {
-        val content = NotificationCard.of(state)
+    private fun buildNotification(state: NodeUiState, content: NotificationCard): Notification {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             // One icon only: the small icon on the left. A large icon would be
             // drawn a second time on the right of the card (One UI), which the
@@ -138,8 +156,8 @@ class NodeService : Service() {
             .setColorized(true)
             .setColor(content.color)
             .setOngoing(true)
-            // The card is refreshed every couple of seconds; the timestamp in the
-            // header follows the last RPC reply without alerting again.
+            // The card is posted when what it says changes; the timestamp in the
+            // header is the refresh that changed it, without alerting again.
             .setOnlyAlertOnce(true)
             .setShowWhen(true)
             .setWhen(state.lastUpdated.takeIf { it > 0L } ?: System.currentTimeMillis())

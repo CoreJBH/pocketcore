@@ -115,13 +115,16 @@ Every figure on these screens is an RPC answer from the phone's own node.
   rate from `getnettotals` and the accepted-transaction lines in `debug.log`, a
   one-second sparkline over the last minute, and the last four P2P messages the
   daemon actually exchanged (`OK TX 9a4f..c812 · 248 B`, `<- INV peer · 12 new
-  tx`, `-> GET peer`, `<> PONG peer`). Those lines are Core's own, written while
-  the card is on screen: the app turns Core's `net` and `mempool` log categories
-  on with the `logging` RPC only while the NODE tab shows the card, and off
-  again when it does not, because a synced node writes several such lines a
-  second. Each peer row carries its own up/down rates and a dot that lights
-  while that peer is moving data. Sampling is one second while the tab is on
-  screen and slower otherwise.
+  tx`, `-> GET peer`, `<> PONG peer`). The sparkline slides and the figures ease
+  between samples at the display's frame rate - a monotone curve through the
+  measurements, so peaks are round without gaining a peak the node did not
+  have - rather than jumping once a second. Those log lines are Core's own,
+  written while the card is on screen: the app turns Core's `net` and `mempool`
+  log categories on with the `logging` RPC only while the NODE tab shows the
+  card, and off again when it does not, because a synced node writes several
+  such lines a second. Each peer row carries its own up/down rates and a dot
+  that lights while that peer is moving data. Sampling is one second while the
+  tab is on screen and in front, and slower otherwise.
 - **Peers with offline country flags.** Every connected peer is listed - all of
   them, not a first handful - each with its flag, `ip:port`, subversion,
   advertised services, ping and connection age, and one tap to disconnect or ban
@@ -268,6 +271,7 @@ app/src/main/java/com/corejbh/pocketcore/
     GeoIp.kt, IpCountryIndex.kt  offline peer country table
   ui/                          Compose screens: Node, Sync, Explore, Settings
   ui/SplashScreen.kt           midnight-navy launch overlay
+  ui/PulseCurve.kt            the pulse sparkline's geometry for one frame
 app/src/main/jniLibs/arm64-v8a/libbitcoind.so   the real Bitcoin Core daemon
 app/src/main/assets/ipv4_country.bin            offline IPv4 -> country ranges
 tools/                         icon, screenshot, GeoIP asset and RPC verification scripts

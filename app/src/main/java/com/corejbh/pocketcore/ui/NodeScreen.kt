@@ -18,7 +18,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.corejbh.pocketcore.core.LivePulse
 import com.corejbh.pocketcore.core.NodeController
 import com.corejbh.pocketcore.core.NodeStatus
@@ -45,11 +45,16 @@ fun NodeScreen(
     var expandedPeer by remember { mutableStateOf<String?>(null) }
     var pendingBan by remember { mutableStateOf<PeerInfo?>(null) }
 
-    // The pulse is sampled once a second only while this tab is on screen; the
-    // controller slows it down when the card is in another tab.
-    DisposableEffect(Unit) {
+    // The pulse is sampled once a second only while this tab is on screen and the
+    // app is in the foreground: the controller slows it down otherwise. The
+    // screen leaving composition is one way for the card to go away (another
+    // tab), and so is the app going behind the home button or the lock screen,
+    // which leaves this composable in place - hence the resume effect rather
+    // than a bare disposable one. A card nobody is looking at is not worth two
+    // RPC calls and a debug.log read every second.
+    LifecycleResumeEffect(Unit) {
         NodeController.setPulseVisible(true)
-        onDispose { NodeController.setPulseVisible(false) }
+        onPauseOrDispose { NodeController.setPulseVisible(false) }
     }
 
     Column(

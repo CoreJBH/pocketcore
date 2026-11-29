@@ -164,4 +164,28 @@ class NotificationCardTest {
             assertEquals(false, card.subText.contains("POCKETCORE", ignoreCase = true))
         }
     }
+
+    @Test
+    fun aPulseSampleIsNotANotificationChange() {
+        // The state flow emits once a second while the pulse card is open. The
+        // service posts only when the card it builds changes, so a new sample has
+        // to leave this value alone - otherwise every second becomes a system
+        // call for a notification that says the same thing (versionCode 24).
+        val before = running(
+            chain(blocks = 976_724, headers = 976_724, progress = 0.99999, initialBlockDownload = false)
+        ).copy(pulse = LivePulse(inBps = 12_000.0, outBps = 4_000.0, updatedAt = 1_000L))
+        val after = before.copy(
+            pulse = LivePulse(inBps = 91_000.0, outBps = 250.0, updatedAt = 2_000L)
+        )
+        assertEquals(NotificationCard.of(before), NotificationCard.of(after))
+    }
+
+    @Test
+    fun aChangedBlockDoesChangeTheNotification() {
+        val before = running(chain(blocks = 976_724, headers = 976_724, progress = 0.99999, initialBlockDownload = false))
+        val after = before.copy(
+            blockchain = chain(blocks = 976_725, headers = 976_725, progress = 0.99999, initialBlockDownload = false)
+        )
+        assertEquals(false, NotificationCard.of(before) == NotificationCard.of(after))
+    }
 }

@@ -192,13 +192,22 @@ compared). Touchpoint: the poll delay in `NodeController.startPolling` and the
 The NODE tab's pulse card adds a second sampler of its own:
 `getnettotals` and `getpeerinfo` once a second, plus an incremental read of the
 `debug.log` bytes written since the last sample. That is the price of a
-per-second card and is paid only while the tab is on screen - the controller
-falls back to one sample every five seconds otherwise, and the sampler only
-runs while the node is RUNNING. The log side is gated harder: the `net` and
-`mempool` categories the card's event lines come from are off by default in
-Core 32.1, and the app turns them on with the `logging` RPC only while the card
-is visible (and off again when the tab is left), so a phone in a pocket, with
-the app in the background, writes no verbose P2P log at all.
+per-second card and is paid only while the card is on screen and in front - the
+controller falls back to one sample every five seconds when the tab is left or
+the app goes behind the home button, and the sampler only runs while the node is
+RUNNING. The log side is gated harder: the `net` and `mempool` categories the
+card's event lines come from are off by default in Core 32.1, and the app turns
+them on with the `logging` RPC only while the card is visible (and off again
+when the tab is left), so a phone in a pocket, with the app in the background,
+writes no verbose P2P log at all.
+
+The card's motion is not another sampler. One sample a second is what the daemon
+can answer; the line is drawn from the frame clock, which places those samples
+where their age puts them and slides the whole curve by a fraction of a step per
+frame (`ui/PulseCurve.kt`, unit-tested as geometry). The cost is a draw of about
+sixty cubic segments per frame while the card is visible, no recomposition and no
+RPC for it, and no frames at all once the sampler stops: a stopped node leaves
+the last curve on screen, still.
 
 **C. Sleep through Doze, and wake for the next block.** When the node is caught
 up, release the wake lock and schedule a periodic wake-up (`AlarmManager`
