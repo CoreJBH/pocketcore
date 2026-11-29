@@ -2,6 +2,88 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 25 — bring the node card back
+
+Built on 2026-11-29 from `main` at `d3a9f6e` (tag `v1.0.3`). versionCode 24
+posted the card only when the card it builds had changed, which left a card the
+user removed from the shade removed for as long as the node kept producing the
+same one. The comparison is gone, every state change is posted through
+`startForeground`, and the screen now restores the service for a node that is
+meant to be running. The daemon, the package name, `targetSdk` 36 and the release
+signing are the same files and the same key as versionCode 22, 23 and 24.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.0.3 (versionCode 25) |
+| Release APK | `pocketcore-1.0.3-release-vc25.apk`, 8,504,751 bytes, SHA-256 `c66aa4c8e08cafdeebc846f36d3ad40004a9c9b617eb04758e15cb5b9c25c199` |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; APK Signature Scheme v2, read back out of the published file) |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged, the same file as versionCode 22, 23 and 24) |
+| Native alignment | ELF `LOAD` segments `Align 0x4000` (16 KB pages) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17, Kotlin 2.0.21 |
+| Lint | 0 errors, 15 warnings, 3 information in `lintDebug` (`abortOnError = true`) |
+| Unit tests | 357 passing in `testDebugUnitTest` (355 before this build) |
+| Play bundle | none - `alpha` keeps the versionCode 22 bundle that is in its 14-day private test |
+
+The release checks that ran were `:app:testDebugUnitTest` (357 tests, 0
+failures), `:app:lintDebug` (0 errors, the same 15 warnings and 3 hints as
+versionCode 24) and `:app:assembleDebug`, all green, and `verify-english.py`
+reports nothing new (the Korean summary at the end of `PRIVACY.md` is the one
+intended exception, unchanged since versionCode 21). The published file was read
+back after upload, not taken on the release notes' word: its SHA-256 and size are
+the ones in the table; `aapt2 dump badging` reports `com.corejbh.pocketcore`,
+versionCode 25, versionName 1.0.3, minSdk 26 and targetSdk 36; `apksigner verify`
+reports APK Signature Scheme v2 and the release certificate digest above as the
+only signer; its `lib/arm64-v8a/libbitcoind.so` is 10,729,904 bytes and hashes to
+the versionCode 22 value; and the daemon's `LOAD` segments are still
+`Align 0x4000`.
+
+### The card that stayed gone
+
+**What versionCode 24 skipped.** The state flow emits on every refresh and every
+pulse sample - once a second while the NODE tab is open - and the notification
+says nothing about the pulse, so versionCode 24 built the card, compared it with
+the last one posted and posted only a different one (`NodeService.postedCard`).
+The saving was a system call a second that was not needed. The cost appeared only
+on a running, caught-up node, which is the state where the card is the whole
+point: One UI lets an ongoing notification be dismissed from the shade while the
+service keeps running, and with every later card identical there was nothing left
+that would ever post it again. A RUNNING node sat with no notification at all -
+the device test of 1.0.2 found it.
+
+**Every state change posts, through `startForeground`.** The comparison and the
+`postedCard` field are gone. Each emission calls `startForeground` rather than
+`NotificationManager.notify`: that call both writes the card and holds the
+service in the foreground, and it is the one that re-posts a notification the
+system or the user dropped. `onStartCommand` already ran the same path, so a
+start command - START pressed twice, the system restarting the service - repairs
+a card that went missing with no new state arriving.
+
+**Coming back to the app restores it.** `serviceShouldBeRunning` is a plain
+function of the published state - STARTING, RUNNING and WAITING are the three the
+service belongs to, and STOPPED, STOPPING and ERROR have nothing to keep alive
+and no card to show. `NodeController.ensureServiceRunning()` starts the service
+only when it says yes, and is asked for from `MainActivity.onStart` and from the
+notification-permission callback, so the card is restored the moment the app is
+back in front or the permission is granted, instead of waiting for a state change
+that may never come. A node the user stopped gets no card back. `NodeController.start()`
+on an already alive daemon no longer returns silently: it launches the service
+first, then returns, because START pressed on a running node is exactly when its
+card is expected to be there.
+
+**Re-posts stay silent.** `setOnlyAlertOnce(true)` and the channel's
+`IMPORTANCE_LOW` were already what the service posted with, and the change does
+not depend on the text differing any more, so a card posted again on every poll
+still makes no sound and no vibration.
+
+**What the tests pin.** A pulse sample still draws the same card as before (the
+pulse is not in the notification), so the test that pinned that is kept and
+reworded to say what it is about now (`NotificationCardTest`). The rule the
+screen restores on is a plain function with two tests of its own
+(`ServiceRecoveryTest`): the three live states ask for the service, and a stopped,
+stopping or failed node is left alone. That is where the two tests over 355 come
+from.
+
 ## versionCode 24 — 60fps smooth pulse
 
 Built on 2026-11-29 from `main` at `cfa87c5` (tag `v1.0.2`). The card
