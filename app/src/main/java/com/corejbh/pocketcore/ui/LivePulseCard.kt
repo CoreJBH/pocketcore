@@ -253,7 +253,11 @@ private fun PulseGraph(pulse: LivePulse) {
         while (true) {
             var animating = false
             withFrameNanos { frameNanos ->
-                val step = if (previousFrame == 0L) 0f else (frameNanos - previousFrame) / 1_000_000f
+                val step = if (previousFrame == 0L) {
+                    0f
+                } else {
+                    (frameNanos - previousFrame) / 1_000_000f
+                }
                 previousFrame = frameNanos
                 val now = SystemClock.elapsedRealtime()
                 val live = now - sampleAt <= LIVE_WINDOW_MS
@@ -280,7 +284,11 @@ private fun PulseGraph(pulse: LivePulse) {
         )
         val now = clock.longValue
         val updatedAt = pulse.updatedAt
-        val elapsed = if (now > 0L && updatedAt > 0L) (now - updatedAt).coerceAtLeast(0L).toFloat() else 0f
+        val elapsed = if (now > 0L && updatedAt > 0L) {
+            (now - updatedAt).coerceAtLeast(0L).toFloat()
+        } else {
+            0f
+        }
         val shape = pulseCurveShape(
             PulseFrame(
                 values = pulse.samples,
@@ -401,7 +409,7 @@ private fun PulseLog(events: List<PulseEvent>, running: Boolean) {
             (
                 slideInVertically(tween(LOG_SLIDE_MS)) { -rowHeight } +
                     fadeIn(tween(LOG_FADE_MS))
-                ).togetherWith(
+            ).togetherWith(
                 slideOutVertically(tween(LOG_SLIDE_MS)) { rowHeight } +
                     fadeOut(tween(LOG_FADE_MS))
             ).using(SizeTransform(clip = true))
@@ -413,7 +421,8 @@ private fun PulseLog(events: List<PulseEvent>, running: Boolean) {
                 PulseLogRow(
                     event = event,
                     modifier = Modifier.onGloballyPositioned { placed ->
-                        val measured = placed.size.height + with(density) { LOG_LINE_GAP.roundToPx() }
+                        val gap = with(density) { LOG_LINE_GAP.roundToPx() }
+                        val measured = placed.size.height + gap
                         if (measured != rowHeight) rowHeight = measured
                     }
                 )

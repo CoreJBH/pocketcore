@@ -81,8 +81,9 @@ internal fun pulseCurveShape(frame: PulseFrame): PulseCurveShape? {
     if (frame.width <= 0f || frame.height <= 0f) return null
     val scale = if (frame.scale.isFinite() && frame.scale > 0.0) frame.scale else 1.0
     val usable = (frame.height - frame.topPadding).coerceAtLeast(1f)
-    val interval = if (frame.intervalMillis.isFinite() && frame.intervalMillis >= MIN_INTERVAL_MILLIS) {
-        frame.intervalMillis
+    val measured = frame.intervalMillis
+    val interval = if (measured.isFinite() && measured >= MIN_INTERVAL_MILLIS) {
+        measured
     } else {
         DEFAULT_INTERVAL_MILLIS
     }
