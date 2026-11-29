@@ -1,12 +1,10 @@
 versionCode 24 - 1.0.2
 
-- The LIVE NODE PULSE sparkline now moves at 60 frames a second: the curve
-  slides left continuously between samples instead of jumping once a second,
-  and its corners are rounded so peaks read as peaks, not as spikes.
-- A new sample rises into place, and the vertical scale eases to a new peak
-  instead of rescaling the whole card at once.
-- The message lines push down into place, and every rate on the card (IN, OUT,
-  TX/s and each peer's down/up) travels to its new value instead of blinking.
-- The one-second sampling now stops when the app is in the background, not only
-  when another tab is open, and the node's notification is reposted only when
-  what it says has changed.
+- The LIVE NODE PULSE sparkline moves at 60 fps now: the curve slides
+  between samples instead of jumping once a second, and its corners are
+  rounded into curves.
+- A new sample rises into place; the scale eases to a new peak.
+- Every rate (IN, OUT, TX/s, per-peer) travels to its new value, and message
+  lines push down into place.
+- Sampling stops when the app is in the background, and the node
+  notification is reposted only when it changes.
