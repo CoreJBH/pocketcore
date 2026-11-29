@@ -2,6 +2,73 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 24 — 60fps smooth pulse
+
+Built on 2026-11-29 from `main` at `cfa87c5` (tag `v1.0.2`). The card
+versionCode 23 added now moves at the display's frame rate instead of taking a
+whole step once a second, and two things behind it stop costing what they used
+to. The daemon, the package name, `targetSdk` 36 and the release signing are the
+same files and the same key as versionCode 22 and 23.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.0.2 (versionCode 24) |
+| Release APK | `pocketcore-1.0.2-release-vc24.apk`, 8,503,871 bytes, SHA-256 `3ccb318c87c73921501c5c9332e7a2555d39d90259a426c16d9a7e2af20718f8` |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; APK Signature Scheme v2, read back out of the published file) |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged, the same file as versionCode 22 and 23) |
+| Native alignment | ELF `LOAD` segments `Align 0x4000` (16 KB pages) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17, Kotlin 2.0.21 |
+| Lint | 0 errors, 15 warnings, 3 information in `lintDebug` (`abortOnError = true`) |
+| Unit tests | 355 passing in `testDebugUnitTest` (340 before this build) |
+| Play bundle | none - `alpha` keeps the versionCode 22 bundle that is in its 14-day private test |
+
+The release checks that ran were `:app:testDebugUnitTest` (355 tests),
+`:app:lintDebug` (0 errors, the same 15 warnings and 3 hints as versionCode 23)
+and the release build, all green, and `verify-english.py` reports nothing new
+(the Korean summary at the end of `PRIVACY.md` is the one intended exception,
+unchanged since versionCode 21). The published file was read back after upload,
+not taken on the release notes' word: its SHA-256 and size are the ones in the
+table; `aapt2 dump badging` reports `com.corejbh.pocketcore`, versionCode 24,
+versionName 1.0.2, minSdk 26 and targetSdk 36; `apksigner verify` reports APK
+Signature Scheme v2 and the release certificate digest above as the only signer;
+its `lib/arm64-v8a/libbitcoind.so` is 10,729,904 bytes and hashes to the
+versionCode 22 value; and the daemon's `LOAD` segments are still `Align 0x4000`.
+
+### The motion
+
+**One frame, not one second.** The sparkline is geometry computed for a single
+frame (`ui/PulseCurve.kt`): every sample sits at the x its age deserves, so the
+line slides left by a fraction of a step per frame and the newest sample enters
+at the right edge. Between samples the line is a monotone cubic
+(Fritsch-Carlson) through the measurements, which cannot rise above or fall
+below the two values it joins - corners rounded without gaining a peak the node
+did not have. The newest sample rises from the previous sample's height over the
+first 420 ms of its life, and the axis top chases a new peak with a 260 ms time
+constant instead of jumping to it.
+
+**Frames are drawn from the clock, not from the sampler.** `LivePulseCard` runs
+one frame loop per sample, reads the clock inside the draw scope, and stops the
+loop as soon as the line stops moving, so a stopped node asks for no frames at
+all. Every figure on the card - `IN`, `OUT`, `TX/s` and each peer's down/up -
+travels to its new value, and the log lines push the column down the way a log
+does instead of being swapped. The shape is unit-tested as geometry (13 cases):
+sub-pixel frame steps, one tangent across every sample, no overshoot on a spike,
+no tear at the right edge when a sample arrives, a stalled sampler freezing the
+last frame.
+
+**The notification is posted only when it changed.** The state flow emits on
+every pulse sample, so a once-a-second `notify()` was being spent on a card whose
+text said the same thing; the service now compares the card it builds
+(`NotificationCard`) and posts only a different one. A new test pins that a
+pulse sample leaves the card alone and a new block does not.
+
+**Nothing is sampled for a card nobody sees.** The pulse is visible from a
+`LifecycleResumeEffect`, so the one-second sampling and the `net`/`mempool` log
+categories stop when the app goes behind the home button, not only when another
+tab is opened. The daemon still validates while the app is in the background;
+what stops is the reading of it.
+
 ## versionCode 23 — the node's live P2P pulse
 
 Built on 2026-11-29 from `main` at `9bf5493` (tag `v1.0.1`). The app gains one
