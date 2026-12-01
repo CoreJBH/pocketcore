@@ -128,6 +128,11 @@ fun PocketCoreApp() {
                             NodeController.applySettingsAndMaybeRestart()
                         }
                     },
+                    // The profile and the guard are stored and acted on by the
+                    // controller: the profile restarts a running node, and the
+                    // guard undoes its own pause as soon as it is turned off.
+                    onSyncProfileChange = { profile -> NodeController.setSyncProfile(profile) },
+                    onThermalGuardChange = { enabled -> NodeController.setThermalGuard(enabled) },
                     onRebuildAsFull = { scope.launch { NodeController.rebuildChainAsFull() } },
                     onWipeData = { scope.launch { NodeController.wipeNodeData() } }
                 )

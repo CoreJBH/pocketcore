@@ -43,7 +43,9 @@ import com.corejbh.pocketcore.core.NodeSettingsState
 import com.corejbh.pocketcore.core.NodeStatus
 import com.corejbh.pocketcore.core.NodeUiState
 import com.corejbh.pocketcore.core.PortProbe
+import com.corejbh.pocketcore.core.SyncProfile
 import com.corejbh.pocketcore.core.SystemState
+import com.corejbh.pocketcore.core.ThermalGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,6 +59,8 @@ fun SettingsScreen(
     onWifiOnlyChange: (Boolean) -> Unit,
     onChargingOnlyChange: (Boolean) -> Unit,
     onTorProxyChange: (Boolean) -> Unit,
+    onSyncProfileChange: (SyncProfile) -> Unit,
+    onThermalGuardChange: (Boolean) -> Unit,
     onRebuildAsFull: () -> Unit,
     onWipeData: () -> Unit
 ) {
@@ -195,6 +199,58 @@ fun SettingsScreen(
             SpacerH(6)
             Muted(
                 "Pausing sends a graceful stop RPC so the chain state on disk stays consistent.",
+                color = PocketColors.Faint
+            )
+        }
+
+        SpacerH(12)
+        CardBox {
+            SectionLabel("Sync profile")
+            SpacerH(10)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SyncProfile.entries.forEach { profile ->
+                    Chip(
+                        text = profile.label,
+                        selected = config.syncProfile == profile,
+                        onClick = { onSyncProfileChange(profile) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            SpacerH(10)
+            Muted(config.syncProfile.summary)
+            SpacerH(6)
+            Muted(config.syncProfile.toggles(), color = PocketColors.Faint)
+            SpacerH(10)
+            Muted(
+                "These are bitcoind's own start options, written into bitcoin.conf. A running node " +
+                    "restarts to pick them up; a stopped one uses them at its next start. The chain, " +
+                    "the peer cache and your descriptor are not touched.",
+                color = PocketColors.Faint
+            )
+        }
+
+        SpacerH(12)
+        CardBox {
+            SectionLabel("Thermal guard")
+            SpacerH(6)
+            ToggleRow(
+                title = "Automatic thermal guard",
+                description = "Watch the battery temperature and Android's thermal status while the node " +
+                    "runs. From ${ThermalGuard.WARM_CELSIUS.toInt()} \u00b0C it syncs in bursts, and from " +
+                    "${ThermalGuard.HOT_CELSIUS.toInt()} \u00b0C it pauses the network until the phone " +
+                    "cools to ${ThermalGuard.COOL_CELSIUS.toInt()} \u00b0C. The node keeps running and " +
+                    "verifying what it already has.",
+                checked = config.thermalGuard,
+                onCheckedChange = onThermalGuardChange
+            )
+            SpacerH(8)
+            InfoRow("Battery", ThermalGuard.temperatureText(state.thermal.reading), mono = false)
+            InfoRow("Guard", ThermalGuard.phaseLabel(state.thermal), mono = false)
+            SpacerH(6)
+            Muted(
+                "The guard only undoes its own pause. A node you stopped, or a network you switched " +
+                    "off yourself, is never turned back on by it.",
                 color = PocketColors.Faint
             )
         }

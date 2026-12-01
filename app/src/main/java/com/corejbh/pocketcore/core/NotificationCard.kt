@@ -90,12 +90,17 @@ data class NotificationCard(
             }
             val peers = state.network?.connections ?: 0
             val caughtUp = !chain.initialBlockDownload && chain.verificationProgress >= 0.999
+            // A node whose network the thermal guard paused or is duty cycling
+            // says so on the card: a card stuck at the same height with no reason
+            // reads like a broken app, and this one line is the difference
+            // (versionCode 26).
+            val thermal = ThermalGuard.cardSuffix(state.thermal)
             return when {
                 caughtUp -> NotificationCard(
                     title = "Synced - Block #${formatNumber(chain.blocks)}",
                     subText = "Fully synced",
                     expanded = "${formatNumber(chain.blocks)} blocks verified - " +
-                        "$peers peers - $network",
+                        "$peers peers - $network$thermal",
                     color = COLOR_SYNCED
                 )
                 chain.headers == 0L -> headers(state, peers, network)
@@ -105,7 +110,7 @@ data class NotificationCard(
                         title = "${formatPercent(fraction * 100.0)} - Block #${formatNumber(chain.blocks)}",
                         subText = "Syncing",
                         expanded = "Block ${formatNumber(chain.blocks)} of " +
-                            "${formatNumber(chain.headers)} - $peers peers - $network",
+                            "${formatNumber(chain.headers)} - $peers peers - $network$thermal",
                         progress = (fraction * PROGRESS_SCALE).roundToInt().coerceIn(0, PROGRESS_SCALE),
                         color = COLOR_SYNCING
                     )
@@ -119,18 +124,19 @@ data class NotificationCard(
          * `Pre-synchronizing blockheaders` line of debug.log.
          */
         private fun headers(state: NodeUiState, peers: Int, network: String): NotificationCard {
+            val thermal = ThermalGuard.cardSuffix(state.thermal)
             val headerSync = state.headerSync
                 ?: return NotificationCard(
                     title = "Downloading block headers",
                     subText = "Pre-syncing",
-                    expanded = "Waiting for the first headers - $peers peers - $network",
+                    expanded = "Waiting for the first headers - $peers peers - $network$thermal",
                     color = COLOR_SYNCING
                 )
             return NotificationCard(
                 title = "${formatPercent(headerSync.percent)} - Header #${formatNumber(headerSync.height)}",
                 subText = if (headerSync.presync) "Pre-syncing" else "Syncing",
                 expanded = "Block headers at ${formatPercent(headerSync.percent)} " +
-                    "(#${formatNumber(headerSync.height)}) - $peers peers - $network",
+                    "(#${formatNumber(headerSync.height)}) - $peers peers - $network$thermal",
                 progress = (headerSync.fraction * PROGRESS_SCALE).roundToInt()
                     .coerceIn(0, PROGRESS_SCALE),
                 color = COLOR_SYNCING

@@ -35,6 +35,7 @@ import com.corejbh.pocketcore.core.NodeController
 import com.corejbh.pocketcore.core.NodeStatus
 import com.corejbh.pocketcore.core.NodeUiState
 import com.corejbh.pocketcore.core.PeerInfo
+import com.corejbh.pocketcore.core.ThermalGuard
 
 @Composable
 fun NodeScreen(
@@ -190,6 +191,13 @@ fun NodeScreen(
             InfoRow("Subversion", state.network?.subversion ?: "-")
             InfoRow("bitcoind", state.binaryVersion.ifBlank { "bundled Core" }, mono = false)
             if (state.pid != null) InfoRow("Process id", state.pid.toString())
+            InfoRow("Sync profile", state.config.syncProfile.label, mono = false)
+            InfoRow(
+                "Battery",
+                ThermalGuard.temperatureText(state.thermal.reading),
+                mono = false
+            )
+            InfoRow("Thermal guard", ThermalGuard.phaseLabel(state.thermal), mono = false)
         }
 
         SpacerH(24)
@@ -387,6 +395,45 @@ private fun HeroCard(state: NodeUiState) {
                     fontSize = 11.sp,
                     fontFamily = Mono
                 )
+            }
+        }
+        // The phone's own temperature, next to the work that heats it up: the
+        // guard's state and the reading it decided on, so a node that slowed down
+        // says why instead of looking stuck (versionCode 26).
+        SpacerH(12)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "THERMAL",
+                color = PocketColors.Faint,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.sp
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = ThermalGuard.temperatureText(state.thermal.reading),
+                color = PocketColors.Text,
+                fontSize = 11.sp,
+                fontFamily = Mono
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = ThermalGuard.phaseLabel(state.thermal),
+                color = if (state.thermalActive) PocketColors.Warning else PocketColors.Muted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        ThermalGuard.detailLine(state.thermal)?.let { line ->
+            SpacerH(10)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(PocketColors.CardElevated)
+                    .padding(10.dp)
+            ) {
+                Text(text = line, color = PocketColors.Warning, fontSize = 11.sp)
             }
         }
         if (state.status == NodeStatus.WAITING) {

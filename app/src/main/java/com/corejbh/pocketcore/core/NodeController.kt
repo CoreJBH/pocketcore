@@ -206,7 +206,14 @@ data class NodeUiState(
      * What the NODE tab's pulse card draws: this daemon's own P2P traffic and
      * its message log (see [PulseEngine]). Empty until the node runs.
      */
-    val pulse: LivePulse = LivePulse()
+    val pulse: LivePulse = LivePulse(),
+
+    /**
+     * The phone's temperature and what the thermal guard is doing about it
+     * ([ThermalGuard]). Read by the NODE tab, the SETTINGS card and the
+     * foreground notification.
+     */
+    val thermal: ThermalStatus = ThermalStatus()
 ) {
     val blocks: Long get() = blockchain?.blocks ?: 0L
     val headers: Long get() = blockchain?.headers ?: 0L
@@ -215,6 +222,9 @@ data class NodeUiState(
     val isSyncing: Boolean get() = blockchain?.initialBlockDownload == true || status == NodeStatus.STARTING
     val snapshotActive: Boolean get() = chainStates.any { it.snapshot }
     val messageId: Long get() = lastUpdated
+
+    /** True while the thermal guard is holding the network off or duty cycling it. */
+    val thermalActive: Boolean get() = thermal.enabled && thermal.state.phase != ThermalPhase.NORMAL
     val rpcPort: Int get() = if (effectiveRpcPort > 0) effectiveRpcPort else config.network.rpcPort
     val p2pPort: Int get() = if (effectiveP2pPort > 0) effectiveP2pPort else config.network.p2pPort
     val customRpcPort: Boolean get() = rpcPort != config.network.rpcPort
@@ -306,6 +316,18 @@ object NodeController {
     private var pulseJob: Job? = null
     private val pulseEngine = PulseEngine()
     private val pulseParser = PulseLogParser()
+
+    /**
+     * The thermal guard's own timer, and what it remembers between ticks.
+     *
+     * It runs for the life of the process rather than for the life of a daemon:
+     * the phone's temperature is worth showing before a node is started, and the
+     * guard's decision is taken only while one runs ([ThermalFacts.nodeRunning]),
+     * so an idle screen costs one cached sensor read every five seconds and no
+     * RPC at all.
+     */
+    private var thermalJob: Job? = null
+    private var thermalState = ThermalState()
     private var pulseTail: DebugLogTail? = null
     /** When the log-category change was last asked for, monotonic. */
     private var pulseLogAttemptAt = 0L
@@ -444,6 +466,9 @@ object NodeController {
         GeoIp.ensureLoaded(appContext)
         // Resume a node that was running when the app process was recreated.
         resumeAfterRecreate()
+        // The phone's temperature, and the guard that acts on it: started here so
+        // both are live before the first node is started (versionCode 26).
+        startThermal()
     }
 
     /**
@@ -698,6 +723,61 @@ object NodeController {
                 }
             }
             evaluatePolicy()
+        }
+    }
+
+    /**
+     * Stores the sync profile ([SyncProfile]) and restarts a running node so the
+     * daemon is started with the options of the profile just chosen.
+     *
+     * A profile only reaches bitcoind through `bitcoin.conf`, which is written on
+     * every start - so the screen finishes the choice instead of leaving the user
+     * to wonder why nothing happened. The message says which of the two happened:
+     * a restart, or nothing until the next START.
+     */
+    fun setSyncProfile(profile: SyncProfile) {
+        scope.launch {
+            awaitSettings()
+            if (settings.state.value.syncProfile == profile) return@launch
+            val wasRunning = node.isAlive()
+            settings.setSyncProfile(profile)
+            applySettingsAndMaybeRestart(restartIfRunning = true)
+            _state.update {
+                it.copy(
+                    message = if (wasRunning) {
+                        "${profile.label} profile: the node restarts with the new options."
+                    } else {
+                        "${profile.label} profile: it applies from the next start."
+                    }
+                )
+            }
+        }
+    }
+
+    /**
+     * Stores the thermal guard setting ([ThermalGuard], on by default).
+     *
+     * Switching it off while it holds the network off is undone at once rather
+     * than on the next tick: the pause belonged to the guard, and the user who
+     * just turned the guard off is waiting for their network back. The tick that
+     * follows the write does exactly that, through the same state machine every
+     * other tick uses.
+     */
+    fun setThermalGuard(enabled: Boolean) {
+        scope.launch {
+            awaitSettings()
+            settings.setThermalGuard(enabled)
+            _state.update { it.copy(thermal = it.thermal.copy(enabled = enabled)) }
+            thermalTick()
+            _state.update {
+                it.copy(
+                    message = if (enabled) {
+                        "Thermal guard on."
+                    } else {
+                        "Thermal guard off. The network is left as it is."
+                    }
+                )
+            }
         }
     }
 
@@ -1106,6 +1186,107 @@ object NodeController {
         pulseJob = null
     }
 
+    // --- Thermal guard -----------------------------------------------------
+
+    /**
+     * Starts the thermal guard's ticker.
+     *
+     * One tick every [ThermalGuard.INTERVAL_MS]: read the phone's temperature,
+     * ask the pure state machine what that means for the node's network, and send
+     * the one command it may ask for ([applyThermal]). The ticker is not tied to
+     * the daemon's lifecycle because the reading is worth showing either way; the
+     * decision is, and [ThermalFacts.nodeRunning] is what ties it (versionCode 26).
+     */
+    private fun startThermal() {
+        thermalJob?.cancel()
+        thermalJob = scope.launch {
+            while (isActive) {
+                val began = SystemClock.elapsedRealtime()
+                try {
+                    thermalTick()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    // A failed tick is one missing reading, not a reason to stop
+                    // guarding: the next one asks the sensor again.
+                    Log.w(TAG, "Thermal tick failed: ${error.message}")
+                }
+                val spent = SystemClock.elapsedRealtime() - began
+                delay((ThermalGuard.INTERVAL_MS - spent).coerceIn(MIN_PULSE_DELAY_MS, ThermalGuard.INTERVAL_MS))
+            }
+        }
+    }
+
+    /**
+     * One thermal tick.
+     *
+     * The facts come from the state the screen is showing - the node's status,
+     * the user's `shouldRun`, the policy pause and what Core last said about
+     * `networkactive` - so the guard decides against the same facts the user sees,
+     * including while an AssumeUTXO snapshot is being validated in the background:
+     * nothing here reads `initialblockdownload` (see [ThermalGuard.facts]).
+     */
+    private suspend fun thermalTick() {
+        val reading = ThermalSensor.read(appContext)
+        val config = settings.state.value
+        val state = ThermalGuard.restore(thermalState, config.thermalPause)
+        val facts = ThermalGuard.facts(
+            guardEnabled = config.thermalGuard,
+            shouldRun = config.shouldRun,
+            policyPaused = policyPaused,
+            status = _state.value.status,
+            phase = state.phase,
+            networkActive = _state.value.network?.networkActive
+        )
+        val step = ThermalGuard.step(state, reading, facts)
+        thermalState = step.state
+        if (step.command != ThermalCommand.NONE) applyThermal(step.command)
+        // The network is known to be on again and no pause is owed any more: the
+        // record that outlived the previous process is dropped with it. A network
+        // whose state is not known yet keeps the record, so a later tick still
+        // knows the pause was the guard's.
+        if (step.state.phase == ThermalPhase.NORMAL && config.thermalPause &&
+            _state.value.network?.networkActive == true
+        ) {
+            settings.setThermalPause(false)
+        }
+        _state.update { ui ->
+            ui.copy(thermal = ThermalStatus(enabled = config.thermalGuard, reading = reading, state = step.state))
+        }
+    }
+
+    /**
+     * Sends the guard's one command, and only to a node the app may talk to.
+     *
+     * [client] is the same gate every other request goes through: a verified
+     * listener, a live daemon and RUNNING. A guard that cannot reach the node
+     * writes nothing and asks nothing - the next tick decides again, and the
+     * command it would have sent is not queued against a different daemon.
+     */
+    private suspend fun applyThermal(command: ThermalCommand) {
+        val wanted = command == ThermalCommand.ENABLE_NETWORK
+        val target = client() ?: return
+        val applied = try {
+            target.setNetworkActive(wanted)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Thermal guard could not ${if (wanted) "resume" else "pause"} the network: ${error.message}")
+            return
+        }
+        // Core answers with the state the network is in now: the screen adopts
+        // that answer at once instead of waiting for the next poll, and a reply
+        // that disagrees with the command is reported as what actually happened.
+        if (applied != null) {
+            // Which of the two the guard is now responsible for, recorded for the
+            // process that comes after this one ([NodeSettingsState.thermalPause]).
+            settings.setThermalPause(applied == false)
+            _state.update { state ->
+                state.network?.let { state.copy(network = it.copy(networkActive = applied)) } ?: state
+            }
+        }
+    }
+
     /**
      * Keeps the daemon's `net` / `mempool` log categories in step with the card.
      *
@@ -1491,6 +1672,11 @@ object NodeController {
         pollJob?.cancel()
         pollJob = null
         stopPulse()
+        // The daemon takes the guard's network pause with it: a start begins with
+        // the network on, which Core does by itself, so a recorded pause from this
+        // run would be a lie about the next one (versionCode 26).
+        if (settings.state.value.thermalPause) settings.setThermalPause(false)
+        thermalState = ThermalState()
         if (!node.isAlive()) {
             node.destroy()
             rpc = null

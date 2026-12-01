@@ -126,6 +126,26 @@ android {
         applicationId = "com.corejbh.pocketcore"
         minSdk = 26
         targetSdk = 36
+        // versionCode 26: a phone that stays usable while it validates. Two
+        // features, both about the same problem - a full node in a sealed body
+        // with no fan. The thermal guard watches the battery temperature and
+        // Android's thermal status while the node runs (BatteryManager's
+        // EXTRA_TEMPERATURE and PowerManager.getCurrentThermalStatus on API 29+),
+        // duty cycles `setnetworkactive` from 40.0 C or MODERATE, switches the
+        // network off from 43.0 C or SEVERE and brings it back by itself below
+        // 38.0 C with LIGHT status or better. It undoes only its own pause: a
+        // node the user stopped, a policy pause and a network found off without
+        // the guard having switched it off are all left alone (ThermalGuard is a
+        // pure state machine, ThermalGuardTest walks every case). The same guard
+        // runs while an AssumeUTXO snapshot is validated in the background - it
+        // never reads `initialblockdownload`, only whether the daemon is running.
+        // The sync profile (Eco / Balanced / Full) writes `par`, `dbcache`,
+        // `maxconnections`, `maxmempool` and, for Eco, `blocksonly=1` into
+        // bitcoin.conf, so how much of the phone the daemon may use is a
+        // setting; Balanced keeps the values earlier builds wrote. The
+        // temperature and the guard's state show on the NODE tab and in the
+        // foreground card's expanded text. versionName moves to 1.1.0; the
+        // daemon, the package, the data directory and the signing are unchanged.
         // versionCode 25: the missing node card. versionCode 24 posted the
         // foreground notification only when the card it draws had changed, which
         // saved a system call a second - and also meant a card removed from the
@@ -369,8 +389,8 @@ android {
         // bitmap) and launcher art rebuilt inside the 66dp adaptive-icon safe zone.
         // versionCode 2: edge-to-edge insets fix, launch splash, colorized
         // status card, midnight-blue theme and the blue launcher icon.
-        versionCode = 25
-        versionName = "1.0.3"
+        versionCode = 26
+        versionName = "1.1.0"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary().

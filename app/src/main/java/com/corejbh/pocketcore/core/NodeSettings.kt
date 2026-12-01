@@ -43,6 +43,29 @@ data class NodeSettingsState(
      * while Orbot is not running.
      */
     val torProxy: Boolean = false,
+    /**
+     * How much of this phone the daemon may use: `par`, `dbcache`, peers and
+     * mempool ([SyncProfile]). [SyncProfile.BALANCED] is the default because it
+     * is what the app wrote before the profiles existed.
+     */
+    val syncProfile: SyncProfile = SyncProfile.BALANCED,
+    /**
+     * The automatic thermal guard ([ThermalGuard]). On by default: the default
+     * has to be the state that protects a phone whose owner never opens this
+     * screen, and turning it off is one switch away.
+     */
+    val thermalGuard: Boolean = true,
+    /**
+     * The guard was the one that switched the P2P network off, and has not put it
+     * back yet.
+     *
+     * Written when the guard pauses and cleared when it resumes, it is what lets a
+     * pause survive the app process being killed: a fresh process reads
+     * `networkactive=false` from a daemon that outlived it, and without this it
+     * could not tell the guard's own pause from a network the user switched off
+     * (versionCode 26). Nothing else reads it.
+     */
+    val thermalPause: Boolean = false,
     val rpcUser: String = "",
     val rpcPassword: String = "",
     val shouldRun: Boolean = false,
@@ -127,6 +150,9 @@ class NodeSettings(context: Context) {
             wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, false),
             chargingOnly = prefs.getBoolean(KEY_CHARGING_ONLY, false),
             torProxy = prefs.getBoolean(KEY_TOR_PROXY, false),
+            syncProfile = SyncProfile.fromName(prefs.getString(KEY_SYNC_PROFILE, null)),
+            thermalGuard = prefs.getBoolean(KEY_THERMAL_GUARD, true),
+            thermalPause = prefs.getBoolean(KEY_THERMAL_PAUSE, false),
             rpcUser = user,
             rpcPassword = readPassword(),
             shouldRun = prefs.getBoolean(KEY_SHOULD_RUN, false),
@@ -192,6 +218,13 @@ class NodeSettings(context: Context) {
 
     suspend fun setTorProxy(value: Boolean) = edit { putBoolean(KEY_TOR_PROXY, value) }
 
+    suspend fun setSyncProfile(profile: SyncProfile) = edit { putString(KEY_SYNC_PROFILE, profile.name) }
+
+    suspend fun setThermalGuard(value: Boolean) = edit { putBoolean(KEY_THERMAL_GUARD, value) }
+
+    /** Records whether the network is off because the thermal guard paused it. */
+    suspend fun setThermalPause(value: Boolean) = edit { putBoolean(KEY_THERMAL_PAUSE, value) }
+
     suspend fun setShouldRun(value: Boolean) = edit { putBoolean(KEY_SHOULD_RUN, value) }
 
     suspend fun setSnapshot(path: String?, label: String?) = edit {
@@ -254,6 +287,9 @@ class NodeSettings(context: Context) {
         private const val KEY_WIFI_ONLY = "wifi_only"
         private const val KEY_CHARGING_ONLY = "charging_only"
         private const val KEY_TOR_PROXY = "tor_proxy"
+        private const val KEY_SYNC_PROFILE = "sync_profile"
+        private const val KEY_THERMAL_GUARD = "thermal_guard"
+        private const val KEY_THERMAL_PAUSE = "thermal_pause"
         private const val KEY_RPC_USER = "rpc_user"
 
         /** The name [SecretStore] writes the encrypted user under. */

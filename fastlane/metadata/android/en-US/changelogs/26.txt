@@ -1,0 +1,10 @@
+versionCode 26 (1.1.0)
+
+- Thermal guard (on by default): from 40.0 C the node syncs in bursts, from
+  43.0 C its network pauses until the phone cools to 38.0 C. Verification goes
+  on, also during background snapshot validation.
+- It only undoes its own pause, never a node you stopped or a network you
+  turned off.
+- Sync profile Eco / Balanced / Full sets bitcoind threads, cache, peers and
+  mempool. A running node restarts to apply it.
+- Temperature and guard state on the NODE tab and card.

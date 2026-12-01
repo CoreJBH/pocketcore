@@ -160,6 +160,22 @@ class RpcClient(
 
     suspend fun uptime(): Long = (call("uptime") as? Number)?.toLong() ?: 0L
 
+    /**
+     * `setnetworkactive`: the P2P network on or off, the running daemon untouched.
+     *
+     * The thermal guard's only lever ([ThermalGuard]) - it disconnects the peers
+     * and stops downloading without stopping the node, so the blocks already on
+     * disk keep being verified while the phone cools. A short timeout: the call
+     * is made while the daemon may be busy connecting a block, and a guard tick
+     * that blocks for ten seconds would be a guard that does not tick.
+     *
+     * The reply is Core's boolean - the state the network is in now - or null if
+     * Core did not answer with one. A caller that receives an exception knows the
+     * state was not changed, and the next tick asks again.
+     */
+    suspend fun setNetworkActive(active: Boolean): Boolean? =
+        call("setnetworkactive", listOf(active), timeoutMs = 5_000) as? Boolean
+
     suspend fun chainStates(): List<ChainStateInfo> =
         ChainStateInfo.list(call("getchainstates").asObject())
 
