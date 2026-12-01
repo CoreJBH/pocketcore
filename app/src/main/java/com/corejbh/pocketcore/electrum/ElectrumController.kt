@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -152,6 +154,29 @@ object ElectrumController {
     @Volatile private var server: ElectrumServer? = null
     private var sessionJob: Job? = null
 
+    /**
+     * Serialises the session decisions taken from a state emission.
+     *
+     * The node's state and its settings both feed [onNodeState], and they run on
+     * their own coroutines: a start emitted by one can reach the middle of a
+     * stop taken by the other, and two `scantxoutset` walks cannot be asked of
+     * the node at once. The lock makes each decision see a finished one before
+     * it.
+     */
+    private val lifecycle = Mutex()
+
+    /**
+     * Serialises the listener itself, separately from [lifecycle].
+     *
+     * [ensureServer] is called from two places - the state handler and the
+     * running session - and binding tries ports until one is free, so two binds
+     * interleaved would both pass the "no listener" check and the second would
+     * replace [server], leaving the first socket listening with nothing holding
+     * it. Kept apart from [lifecycle] because the session calls it without
+     * holding that lock, and a single lock taken by both would deadlock.
+     */
+    private val listener = Mutex()
+
     /** The RPC port and network the current session was built for. */
     private var sessionKey: String? = null
 
@@ -271,11 +296,13 @@ object ElectrumController {
 
     /** Runs the whole build again: descriptors, addresses, scan. */
     fun rescan() {
-        retry.recordSuccess()
-        if (sessionJob?.isActive == true) {
-            restartSession("Scanning again")
-        } else {
-            _state.update { it.copy(message = "Start the node first") }
+        scope.launch {
+            retry.recordSuccess()
+            if (sessionJob?.isActive == true) {
+                restartSession("Scanning again")
+            } else {
+                _state.update { it.copy(message = "Start the node first") }
+            }
         }
     }
 
@@ -285,7 +312,11 @@ object ElectrumController {
 
     // --- Node state --------------------------------------------------------
 
-    private fun onNodeState(nodeState: NodeUiState) {
+    private suspend fun onNodeState(nodeState: NodeUiState) {
+        lifecycle.withLock { applyNodeState(nodeState) }
+    }
+
+    private suspend fun applyNodeState(nodeState: NodeUiState) {
         val settings = runCatching { NodeController.settings.state.value }.getOrNull() ?: NodeSettingsState()
         // Two switches sit on this one session. The Electrum listener answers an
         // Electrum client; the Esplora listener (owned by EsploraController)
@@ -346,8 +377,7 @@ object ElectrumController {
                     // state emission.
                     if (_state.value.phase != ElectrumPhase.ERROR || retry.allowed()) ensureServer()
                 } else {
-                    server?.stop()
-                    server = null
+                    stopListener()
                     publish()
                 }
                 return
@@ -393,22 +423,31 @@ object ElectrumController {
         }
     }
 
-    private fun restartSession(detail: String) {
-        val key = sessionKey
-        val network = NodeController.settings.state.value.network
-        _state.update { it.copy(detail = detail) }
-        if (key == null) return
-        startSession(key, network)
+    private suspend fun restartSession(detail: String) {
+        lifecycle.withLock {
+            val key = sessionKey
+            val network = NodeController.settings.state.value.network
+            _state.update { it.copy(detail = detail) }
+            if (key == null) return@withLock
+            startSession(key, network)
+        }
     }
 
     /** Closes the listener and drops the session; the wallets stay registered. */
-    private fun stopSession() {
+    private suspend fun stopSession() {
         sessionJob?.cancel()
         sessionJob = null
         sessionKey = null
-        server?.stop()
-        server = null
+        stopListener()
         index.clearBalances()
+    }
+
+    /** Closes the TCP listener under [listener], so a bind cannot race it. */
+    private suspend fun stopListener() {
+        listener.withLock {
+            server?.stop()
+            server = null
+        }
     }
 
     /**
@@ -573,34 +612,36 @@ object ElectrumController {
         runCatching { NodeController.settings.state.value.electrumEnabled }.getOrDefault(false)
 
     /** Binds the listener once per session, keeping the port the wallet was told. */
-    private fun ensureServer() {
-        val existing = server
-        if (existing != null && existing.port > 0) return
-        val listener = ElectrumServer(protocol) { count ->
-            _state.update { it.copy(clients = count) }
-        }
-        val port = try {
-            listener.start()
-        } catch (error: Exception) {
-            // No free port is a failure of this build, not a permanent state: the
-            // count is what keeps the next state emission from trying to bind
-            // again immediately.
-            retry.recordFailure()
+    private suspend fun ensureServer() {
+        listener.withLock {
+            val existing = server
+            if (existing != null && existing.port > 0) return
+            val candidate = ElectrumServer(protocol) { count ->
+                _state.update { it.copy(clients = count) }
+            }
+            val port = try {
+                candidate.start()
+            } catch (error: Exception) {
+                // No free port is a failure of this build, not a permanent state: the
+                // count is what keeps the next state emission from trying to bind
+                // again immediately.
+                retry.recordFailure()
+                _state.update {
+                    it.copy(
+                        phase = ElectrumPhase.ERROR,
+                        error = "No free port was found for the Electrum server: ${error.message}"
+                    )
+                }
+                return
+            }
+            server = candidate
             _state.update {
                 it.copy(
-                    phase = ElectrumPhase.ERROR,
-                    error = "No free port was found for the Electrum server: ${error.message}"
+                    address = "${ElectrumServer.LOOPBACK}:$port",
+                    port = port,
+                    error = if (it.error?.startsWith("No free port") == true) null else it.error
                 )
             }
-            return
-        }
-        server = listener
-        _state.update {
-            it.copy(
-                address = "${ElectrumServer.LOOPBACK}:$port",
-                port = port,
-                error = if (it.error?.startsWith("No free port") == true) null else it.error
-            )
         }
     }
 

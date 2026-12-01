@@ -42,10 +42,13 @@ class EsploraServerTest {
         override suspend fun blockHeader(hash: String): String = "00".repeat(80)
         override suspend fun rawBlock(hash: String): ByteArray = byteArrayOf(0x01, 0x02)
         override suspend fun blockTxids(hash: String): List<String> = listOf(txid)
+        override suspend fun blockStatus(hash: String): EsploraBlockStatus =
+            EsploraBlockStatus(true, 1L, null)
         override suspend fun transaction(txid: String): JSONObject = JSONObject().put("txid", txid)
         override suspend fun transactionHex(txid: String): String = "02000000"
         override suspend fun transactionStatus(txid: String): EsploraTxStatus = EsploraTxStatus.UNCONFIRMED
         override suspend fun merkleProof(txid: String): EsploraMerkleProof = EsploraMerkleProof(1, emptyList(), 0)
+        override suspend fun outputStatus(txid: String, index: Int): EsploraOutputStatus = EsploraOutputStatus(false)
         override suspend fun broadcast(hex: String): String = txid
         override suspend fun scriptHistory(scripthash: String): List<ElectrumHistoryEntry> = emptyList()
         override suspend fun scriptUtxos(scripthash: String): List<EsploraUtxo> = emptyList()

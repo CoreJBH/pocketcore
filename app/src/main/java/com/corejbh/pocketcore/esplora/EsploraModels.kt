@@ -23,6 +23,11 @@ import org.json.JSONObject
  * was - but not how heavy it was, because the bytes its weight described are
  * gone. A client that reads `null` there sees the limit; a client that reads `0`
  * would draw a block with no transactions.
+ *
+ * The exception is a field Esplora defines without a null: `Tx.fee` is a plain
+ * integer in `esplora-client`'s struct, so a transaction answer has to carry a
+ * number even when the fee cannot be known. It carries `0` there, which is what
+ * Esplora itself reports for a coinbase, and [EsploraTxJson] says why.
  */
 internal object EsploraBlockJson {
 
@@ -80,6 +85,84 @@ internal object EsploraBlockJson {
             is String -> raw.toLongOrNull(16) ?: raw.toLongOrNull()?.let { it } ?: 0L
             else -> 0L
         }
+    }
+}
+
+/**
+ * Where a block stands in this node's chain: Esplora's `BlockStatus`.
+ *
+ * `lightning-transaction-sync` asks for this on every tip it follows, right
+ * after the header, and reads `in_best_chain` and `height` from it to tell its
+ * `Confirm` interface which block is now the tip; a 404 here fails a channel
+ * sync outright, which is why it is a route of its own and not a field of the
+ * block object. A block this node has never heard of is the 404 case; a block
+ * it knows but that is not on the active chain is `in_best_chain: false` with
+ * no height in it, because the height of that chain is not a height this one
+ * has.
+ */
+data class EsploraBlockStatus(
+    val inBestChain: Boolean,
+    val height: Long?,
+    val nextBest: String?
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("in_best_chain", inBestChain)
+        put("height", height ?: JSONObject.NULL)
+        put("next_best", nextBest ?: JSONObject.NULL)
+    }
+
+    companion object {
+        /**
+         * A status read from `getblockheader <hash> true`.
+         *
+         * Core reports `confirmations` as -1 for a block that is not on the
+         * active chain and as 0 or more for one that is - a header is never in
+         * the mempool, so there is no third case to read. `nextblockhash` is
+         * present exactly when a block builds on this one in the best chain,
+         * which is what `next_best` means; the tip has none.
+         */
+        fun fromHeader(header: JSONObject): EsploraBlockStatus {
+            val inBestChain = header.optLong("confirmations", -1L) >= 0L
+            if (!inBestChain) return EsploraBlockStatus(false, null, null)
+            return EsploraBlockStatus(
+                inBestChain = true,
+                height = header.optLong("height", 0L),
+                nextBest = header.optString("nextblockhash", "").ifEmpty { null }
+            )
+        }
+    }
+}
+
+/**
+ * Whether an output is spent, and by what: Esplora's `OutputStatus`.
+ *
+ * The `spent` flag is the answer this server can always give, because
+ * `gettxout` asks the node's own UTXO set - the same set a balance is built
+ * from. The spending transaction is named only when this server can prove which
+ * one it is: a spend the mempool holds (the node answers that for a single
+ * outpoint), or a confirmed spend of a coin the wallet index watched leave. A
+ * phone node runs without `txindex` and keeps no index of every spend on the
+ * chain, so for anything else the fields are left null rather than filled with
+ * a transaction that merely happens to be nearby.
+ */
+data class EsploraOutputStatus(
+    val spent: Boolean,
+    val txid: String? = null,
+    val vin: Long? = null,
+    val status: EsploraTxStatus? = null
+) {
+    /**
+     * Esplora's shape: `{"spent": false}` for an unspent output, and the
+     * spending transaction with it when there is one. The keys stay present as
+     * JSON null when the spender is unknown, so a client that reads them by
+     * name never has to tell "absent" from "unknown".
+     */
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("spent", spent)
+        if (!spent) return@apply
+        put("txid", txid ?: JSONObject.NULL)
+        put("vin", vin ?: JSONObject.NULL)
+        put("status", status?.toJson() ?: JSONObject.NULL)
     }
 }
 
@@ -144,10 +227,15 @@ data class EsploraUtxo(
  * transaction's fee from those values. Verbosity 1 has no `prevout`, so the fee
  * would have to be guessed or left out.
  *
- * `fee` is `inputs - outputs` in satoshis, computed only when every input's
- * previous output is known. A transaction that spends a coin this node cannot
- * describe (an unavailable block, a coinbase of another era) gets `null` rather
- * than a number that would be wrong by exactly the coins it could not read.
+ * `fee` is `inputs - outputs` in satoshis. Esplora's `fee` is a plain `u64` in
+ * `esplora-client`, so it is never null: a client deserializes the whole
+ * transaction into a struct where that field cannot be missing, and one null
+ * costs it the transaction - and the wallet's sync - rather than a number. A
+ * coinbase spends nothing and pays no fee, and a transaction whose input values
+ * this node cannot read (an unavailable block, a coin of another era) has no
+ * fee it can compute, so both are reported as `0`. That is the value Esplora
+ * itself reports for a coinbase, and it is the one a reader can act on: no fee
+ * was taken, or none could be shown.
  */
 internal object EsploraTxJson {
 
@@ -204,10 +292,10 @@ internal object EsploraTxJson {
             vout.put(outputJson(script, value))
         }
 
-        val fee: Any = if (inputsKnown && !coinbaseTx) {
+        val fee: Long = if (inputsKnown && !coinbaseTx) {
             (inputTotal - outputTotal).coerceAtLeast(0L)
         } else {
-            JSONObject.NULL
+            0L
         }
 
         return JSONObject().apply {

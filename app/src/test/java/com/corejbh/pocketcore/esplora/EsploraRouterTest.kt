@@ -28,6 +28,7 @@ class EsploraRouterTest {
     private var ready = true
     private var missing: EsploraFailure? = null
     private var broadcastError: String? = null
+    private var outputSpent = true
     private val history = ArrayList<ElectrumHistoryEntry>()
 
     private inner class FakeBackend : EsploraBackend {
@@ -60,9 +61,18 @@ class EsploraRouterTest {
         override suspend fun blockHeader(hash: String): String = "00".repeat(80)
         override suspend fun rawBlock(hash: String): ByteArray = byteArrayOf(1, 2, 3)
         override suspend fun blockTxids(hash: String): List<String> = listOf(txid, nextTxid)
+        override suspend fun blockStatus(hash: String): EsploraBlockStatus {
+            missing?.let { throw it }
+            if (hash == blockHash) return EsploraBlockStatus(true, 840_000L, null)
+            if (hash == "ee".repeat(32)) return EsploraBlockStatus(false, null, null)
+            return EsploraBlockStatus(true, 839_999L, blockHash)
+        }
         override suspend fun transaction(txid: String): JSONObject {
             missing?.let { throw it }
-            if (txid != this@EsploraRouterTest.txid && txid != nextTxid) {
+            val known = txid == this@EsploraRouterTest.txid ||
+                txid == nextTxid ||
+                history.any { it.txid == txid }
+            if (!known) {
                 throw EsploraFailure.notFound("The node does not have the transaction $txid.")
             }
             return JSONObject()
@@ -82,6 +92,22 @@ class EsploraRouterTest {
         override suspend fun merkleProof(txid: String): EsploraMerkleProof {
             missing?.let { throw it }
             return EsploraMerkleProof(840_000L, listOf("11".repeat(32)), 1)
+        }
+        override suspend fun outputStatus(txid: String, index: Int): EsploraOutputStatus {
+            missing?.let { throw it }
+            if (txid != this@EsploraRouterTest.txid) {
+                throw EsploraFailure.notFound("The node does not have the transaction $txid.")
+            }
+            if (index != 0) {
+                throw EsploraFailure.badRequest("That transaction has one output; there is no output $index.")
+            }
+            if (!outputSpent) return EsploraOutputStatus(spent = false)
+            return EsploraOutputStatus(
+                spent = true,
+                txid = nextTxid,
+                vin = 3L,
+                status = EsploraTxStatus.confirmed(840_000L, blockHash, 1710000000L)
+            )
         }
         override suspend fun broadcast(hex: String): String {
             broadcastError?.let { throw EsploraFailure.badRequest(it) }
@@ -253,6 +279,111 @@ class EsploraRouterTest {
     }
 
     @Test
+    fun `a block's status says whether it is on the best chain`() {
+        val tip = json(get("/block/$blockHash/status"))
+        assertEquals(200, get("/block/$blockHash/status").status)
+        assertTrue(tip.getBoolean("in_best_chain"))
+        assertEquals(840_000L, tip.getLong("height"))
+        assertTrue(tip.isNull("next_best"))
+
+        // A block with one mined on top of it names it, which is how a client
+        // walks forward from a block it already knows.
+        val older = json(get("/block/${"22".repeat(32)}/status"))
+        assertTrue(older.getBoolean("in_best_chain"))
+        assertEquals(839_999L, older.getLong("height"))
+        assertEquals(blockHash, older.getString("next_best"))
+
+        // A block on a side chain has no height in this chain and no child in it.
+        val stale = json(get("/block/${"ee".repeat(32)}/status"))
+        assertTrue(!stale.getBoolean("in_best_chain"))
+        assertTrue(stale.isNull("height"))
+        assertTrue(stale.isNull("next_best"))
+
+        missing = EsploraFailure.notFound("The node does not have the block $blockHash.")
+        assertEquals(404, get("/block/$blockHash/status").status)
+    }
+
+    @Test
+    fun `an output's spend status names the transaction that spent it`() {
+        val spent = json(get("/tx/$txid/outspend/0"))
+        assertEquals(200, get("/tx/$txid/outspend/0").status)
+        assertTrue(spent.getBoolean("spent"))
+        assertEquals(nextTxid, spent.getString("txid"))
+        assertEquals(3L, spent.getLong("vin"))
+        assertTrue(spent.getJSONObject("status").getBoolean("confirmed"))
+        assertEquals(840_000L, spent.getJSONObject("status").getLong("block_height"))
+
+        // An unspent output is the one-key answer Esplora gives.
+        outputSpent = false
+        val unspent = json(get("/tx/$txid/outspend/0"))
+        assertTrue(!unspent.getBoolean("spent"))
+        assertEquals(1, unspent.length())
+
+        // The index has to be the output's own, and the transaction's.
+        assertEquals(400, get("/tx/$txid/outspend/5").status)
+        assertEquals(400, get("/tx/$txid/outspend/not-a-number").status)
+        assertEquals(400, get("/tx/$txid/outspend").status)
+        assertEquals(404, get("/tx/${"77".repeat(32)}/outspend/0").status)
+        assertEquals(404, get("/tx/$txid/outspend/0/extra").status)
+    }
+
+    @Test
+    fun `a history longer than one page is paged to its end without repeating`() {
+        history.clear()
+        val ids = (1..27).map { "%064x".format(it) }
+        ids.forEachIndexed { position, id -> history.add(ElectrumHistoryEntry(id, 800_000L + position)) }
+
+        val collected = ArrayList<String>()
+        var cursor: String? = null
+        var pages = 0
+        while (true) {
+            val path = if (cursor == null) {
+                "/scripthash/$scripthash/txs/chain"
+            } else {
+                "/scripthash/$scripthash/txs/chain/$cursor"
+            }
+            val page = org.json.JSONArray(text(get(path)))
+            pages++
+            assertTrue("a page came back empty before the history ended", page.length() > 0)
+            for (position in 0 until page.length()) {
+                collected.add(page.getJSONObject(position).getString("txid"))
+            }
+            if (page.length() < 25) break
+            cursor = collected.last()
+            assertTrue("paging did not advance", pages < 10)
+        }
+
+        assertEquals(ids, collected)
+        assertEquals(2, pages)
+    }
+
+    @Test
+    fun `a path cursor starts after the transaction it names and both forms take one`() {
+        history.clear()
+        val ids = (1..30).map { "%064x".format(it) }
+        ids.forEachIndexed { position, id -> history.add(ElectrumHistoryEntry(id, 800_000L + position)) }
+
+        val rest = org.json.JSONArray(text(get("/scripthash/$scripthash/txs/chain/${ids[24]}")))
+        assertEquals(5, rest.length())
+        assertEquals(ids[25], rest.getJSONObject(0).getString("txid"))
+        assertEquals(5, org.json.JSONArray(text(get("/address/bc1qtest/txs/chain/${ids[24]}"))).length())
+
+        // The query form the older clients send means the same thing.
+        assertEquals(5, org.json.JSONArray(text(get("/scripthash/$scripthash/txs?last_seen_txid=${ids[24]}"))).length())
+
+        // A cursor this history does not hold starts the listing again rather
+        // than returning the page it just returned: a repeated page, not a loop.
+        val unknown = org.json.JSONArray(text(get("/scripthash/$scripthash/txs/chain/${"ff".repeat(32)}")))
+        assertEquals(25, unknown.length())
+        assertEquals(ids[0], unknown.getJSONObject(0).getString("txid"))
+
+        // Only the chain form pages: a cursor after the mempool form is not a
+        // path this server serves.
+        assertEquals(404, get("/scripthash/$scripthash/txs/mempool/${ids[24]}").status)
+        assertEquals(404, get("/scripthash/$scripthash/txs/chain/${ids[24]}/extra").status)
+    }
+
+    @Test
     fun `a wallet answer waits for the index and says so`() {
         ready = false
         val response = get("/scripthash/$scripthash/utxo")
@@ -287,7 +418,8 @@ class EsploraRouterTest {
     fun `the root is a plain text index of what is served`() {
         val root = get("/")
         assertEquals(200, root.status)
-        assertTrue(text(root).contains("/scripthash/{scripthash}/utxo"))
+        assertTrue(text(root).contains("/scripthash/{scripthash}/txs"))
+        assertTrue(text(root).contains("/outspend/{n}"))
         assertTrue(text(root).contains("Pruned node"))
     }
 }

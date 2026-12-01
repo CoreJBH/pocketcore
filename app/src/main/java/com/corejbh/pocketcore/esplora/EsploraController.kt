@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Where the Esplora server stands, as its card draws it. */
 enum class EsploraPhase {
@@ -102,6 +104,19 @@ object EsploraController {
     @Volatile private var server: EsploraServer? = null
     private var statusJob: Job? = null
 
+    /**
+     * Serialises every decision about the listener.
+     *
+     * Two state sources call in - the wallet session and the settings - and
+     * either can emit while the other is halfway through a bind. The bind is not
+     * instant (it tries 3000, 3001, ... until one is free), so two runs can both
+     * see "no listener yet", both bind, and the later assignment to [server] then
+     * drops the earlier socket with nothing holding it: a port that stays taken
+     * until the process ends. A lock around the whole decision makes each start
+     * or stop see the completed state of the one before it.
+     */
+    private val lifecycle = Mutex()
+
     /** Called from [NodeController.init], after the Electrum controller is attached. */
     fun attach(context: Context) {
         if (attached) return
@@ -132,7 +147,7 @@ object EsploraController {
     /** Tries to listen again after an error (a port that could not be bound). */
     fun retry() {
         _state.update { it.copy(error = null, message = "Starting the Esplora server") }
-        onWalletState(ElectrumController.state.value)
+        scope.launch { onWalletState(ElectrumController.state.value) }
     }
 
     fun consumeMessage() {
@@ -141,7 +156,11 @@ object EsploraController {
 
     // --- Lifecycle ---------------------------------------------------------
 
-    private fun onWalletState(electrum: ElectrumState) {
+    private suspend fun onWalletState(electrum: ElectrumState) {
+        lifecycle.withLock { applyWalletState(electrum) }
+    }
+
+    private suspend fun applyWalletState(electrum: ElectrumState) {
         val settings = runCatching { NodeController.settings.state.value }.getOrNull() ?: NodeSettingsState()
         val enabled = settings.esploraEnabled
         if (!enabled) {
@@ -226,7 +245,7 @@ object EsploraController {
      * card can show: a start that cannot find a free port in the window is an
      * error with the reason, not a server that silently does not exist.
      */
-    private fun startServer(tipHeight: Long) {
+    private suspend fun startServer(tipHeight: Long) {
         val existing = server
         if (existing != null && existing.port > 0) {
             _state.update {
@@ -274,7 +293,7 @@ object EsploraController {
         }
     }
 
-    private fun stopServer() {
+    private suspend fun stopServer() {
         server?.stop()
         server = null
     }

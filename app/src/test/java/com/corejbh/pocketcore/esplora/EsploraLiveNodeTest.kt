@@ -54,6 +54,7 @@ class EsploraLiveNodeTest {
 
         /** The wallet session the server answers from, built once for both tests. */
         private var index: ElectrumIndex? = null
+        private var walletSession: ElectrumRuntime? = null
         private var runtime: EsploraRuntime? = null
         private var server: EsploraServer? = null
         private var port: Int = 0
@@ -209,8 +210,25 @@ class EsploraLiveNodeTest {
             val listener = EsploraServer(EsploraRouter(esploraRuntime))
             port = listener.start(preferredPort = freePort())
             index = newIndex
+            walletSession = electrumRuntime
             runtime = esploraRuntime
             server = listener
+        }
+
+        /**
+         * Reads every block the node has mined since the index last followed,
+         * the way the server's own session does - the index is the only place a
+         * spend of the wallet's coin is recorded.
+         */
+        private fun followToTip() = runBlocking {
+            val tip = (rpc("getblockcount") as? Number)?.toLong() ?: return@runBlocking
+            val following = walletSession ?: return@runBlocking
+            var from = (index?.tip()?.first ?: 0L) + 1
+            while (from <= tip) {
+                val result = following.followBlocks(client(), from, tip)
+                if (result.processed == 0) break
+                from = result.nextHeight
+            }
         }
 
         private fun freePort(): Int =
@@ -283,6 +301,21 @@ class EsploraLiveNodeTest {
         assertEquals(rpcString("getblockheader", listOf(tipHash, false)), header.text())
         assertEquals(160, header.text().length)
 
+        // The status a wallet following the tip asks for on every block, right
+        // after the header: in the best chain, at this height, with no child.
+        val tipStatus = get("/block/$tipHash/status").json()
+        assertTrue(tipStatus.getBoolean("in_best_chain"))
+        assertEquals(height.toLong(), tipStatus.getLong("height"))
+        assertTrue(tipStatus.isNull("next_best"))
+        // A block with one on top of it names the child, which is how a client
+        // walks forward from a block it already knows.
+        val olderHash = rpcString("getblockhash", listOf(height.toLong() - 1))!!
+        val olderStatus = get("/block/$olderHash/status").json()
+        assertTrue(olderStatus.getBoolean("in_best_chain"))
+        assertEquals(height.toLong() - 1, olderStatus.getLong("height"))
+        assertEquals(tipHash, olderStatus.getString("next_best"))
+        assertEquals(404, get("/block/${"33".repeat(32)}/status").status)
+
         val txids = get("/block/$tipHash/txids").array()
         assertEquals(reference.getJSONArray("tx").length(), txids.length())
 
@@ -302,6 +335,10 @@ class EsploraLiveNodeTest {
         assertEquals(fundedHeight, txJson.getJSONObject("status").getLong("block_height"))
         // The coinbase of block 1 pays 50 BTC, in satoshis on this API.
         assertEquals(5_000_000_000L, txJson.getJSONArray("vout").getJSONObject(0).getLong("value"))
+        // A coinbase has no fee to report, and the field Esplora defines as a
+        // plain integer carries 0 rather than a null a client cannot read.
+        assertEquals(0L, txJson.getLong("fee"))
+        assertTrue(!txJson.isNull("fee"))
 
         assertEquals(
             rpcString("getrawtransaction", listOf(txid, 0, fundingBlock)),
@@ -336,8 +373,91 @@ class EsploraLiveNodeTest {
         assertTrue(history.length() > 0)
         assertEquals(txid, history.getJSONObject(0).getString("txid"))
 
+        // Paging the way `bdk_esplora` does: the cursor is a path segment of the
+        // request, and the page after it holds the transactions that follow it.
+        val firstPage = get("/scripthash/$scripthash/txs/chain").array()
+        assertEquals(25, firstPage.length())
+        val cursor = firstPage.getJSONObject(firstPage.length() - 1).getString("txid")
+        val secondPage = get("/scripthash/$scripthash/txs/chain/$cursor").array()
+        assertEquals(25, secondPage.length())
+        assertTrue(
+            "the page after the cursor starts after it",
+            secondPage.getJSONObject(0).getString("txid") != firstPage.getJSONObject(0).getString("txid")
+        )
+        assertEquals(
+            "the address form pages the same history",
+            firstPage.getJSONObject(0).getString("txid"),
+            get("/address/$address/txs/chain").array().getJSONObject(0).getString("txid")
+        )
+
         val fees = get("/fee-estimates").json()
         assertTrue("a rate is named even when the node cannot estimate", fees.length() > 0)
+    }
+
+    @Test
+    fun `an output's spend is answered from the node's utxo set and the wallet index`() {
+        ensureServing()
+        val miner = "miner"
+        // A coin of this test's own on the watched script, so the answer does
+        // not depend on what another test has already spent.
+        val fundingTxid = rpcString("sendtoaddress", listOf(fundedAddress!!, 0.5), wallet = miner)!!
+        rpc("generatetoaddress", listOf(1, rpcString("getnewaddress", wallet = miner)!!), wallet = miner)
+        followToTip()
+        val fundingTip = (rpc("getblockcount") as? Number)?.toLong() ?: error("no block count")
+
+        val unspent = get("/tx/$fundingTxid/outspend/0")
+        assertEquals(200, unspent.status)
+        assertEquals("application/json", unspent.contentType)
+        val unspentJson = unspent.json()
+        assertTrue("the coin the node just confirmed is unspent", !unspentJson.getBoolean("spent"))
+        assertEquals("an unspent output is one key", 1, unspentJson.length())
+
+        // An index the transaction does not have, and a transaction this node
+        // does not have, are answered differently and neither is a spent flag.
+        assertEquals(400, get("/tx/$fundingTxid/outspend/9").status)
+        assertEquals(404, get("/tx/${"44".repeat(32)}/outspend/0").status)
+
+        // Spend it, and ask again while it is only in the mempool: the node's
+        // own spend answer names the transaction before its block exists.
+        val destination = rpcString("getnewaddress", wallet = miner)!!
+        val inputs = JSONArray().put(JSONObject().put("txid", fundingTxid).put("vout", 0))
+        val raw = rpcString(
+            "createrawtransaction",
+            listOf(inputs, JSONObject().put(destination, 0.49)),
+            miner
+        )!!
+        val funded = rpc("fundrawtransaction", listOf(raw), wallet = miner) as? JSONObject
+        assertNotNull("fundrawtransaction failed", funded)
+        val signed = rpc(
+            "signrawtransactionwithwallet",
+            listOf(funded!!.getString("hex")),
+            wallet = miner
+        ) as? JSONObject
+        assertNotNull("the wallet did not sign its own spend", signed)
+        assertTrue(signed!!.optBoolean("complete"))
+        val spendTxid = rpcString("sendrawtransaction", listOf(signed.getString("hex")))!!
+
+        val inMempool = get("/tx/$fundingTxid/outspend/0").json()
+        assertTrue(inMempool.getBoolean("spent"))
+        assertEquals(spendTxid, inMempool.getString("txid"))
+        assertEquals(0L, inMempool.getLong("vin"))
+        assertTrue(!inMempool.getJSONObject("status").getBoolean("confirmed"))
+
+        // Mine it: the spend is no longer in the mempool, so the transaction
+        // named now comes from the wallet index, with the block it landed in.
+        rpc("generatetoaddress", listOf(1, rpcString("getnewaddress", wallet = miner)!!), wallet = miner)
+        followToTip()
+        val spendTip = (rpc("getblockcount") as? Number)?.toLong() ?: error("no block count")
+        assertTrue(spendTip > fundingTip)
+
+        val confirmed = get("/tx/$fundingTxid/outspend/0").json()
+        assertTrue(confirmed.getBoolean("spent"))
+        assertEquals(spendTxid, confirmed.getString("txid"))
+        assertEquals(0L, confirmed.getLong("vin"))
+        val status = confirmed.getJSONObject("status")
+        assertTrue(status.getBoolean("confirmed"))
+        assertEquals(spendTip, status.getLong("block_height"))
+        assertEquals(rpcString("getblockhash", listOf(spendTip))!!, status.getString("block_hash"))
     }
 
     @Test

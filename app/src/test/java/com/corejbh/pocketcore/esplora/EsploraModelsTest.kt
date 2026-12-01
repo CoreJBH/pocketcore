@@ -236,7 +236,10 @@ class EsploraModelsTest {
         assertTrue(input.getBoolean("is_coinbase"))
         assertTrue(input.isNull("prevout"))
         assertEquals("0".repeat(64), input.getString("txid"))
-        assertTrue(json.isNull("fee"))
+        // Esplora's fee is a plain number; a coinbase pays none, and a client
+        // that deserializes the transaction cannot take a null there.
+        assertEquals(0L, json.getLong("fee"))
+        assertTrue(!json.isNull("fee"))
         assertEquals(5_000_000_000L, json.getJSONArray("vout").getJSONObject(0).getLong("value"))
         assertEquals("p2pk", json.getJSONArray("vout").getJSONObject(0).getString("scriptpubkey_type"))
     }
@@ -246,6 +249,86 @@ class EsploraModelsTest {
         val json = EsploraTxStatus.UNCONFIRMED.toJson()
         assertTrue(!json.getBoolean("confirmed"))
         assertNull(json.opt("block_hash"))
+    }
+
+    @Test
+    fun `a fee this node cannot compute is zero rather than absent`() {
+        // Verbosity 2 without a prevout: the node found the transaction but not
+        // the coin it spends, so the input total is unknown.
+        val tx = transactionReply().apply {
+            getJSONArray("vin").getJSONObject(0).remove("prevout")
+        }
+        val json = EsploraTxJson.fromRpc(tx, EsploraTxStatus.UNCONFIRMED)
+        assertEquals(0L, json.getLong("fee"))
+        assertTrue(!json.isNull("fee"))
+        // The input is still described, with a null prevout instead of a value.
+        assertTrue(json.getJSONArray("vin").getJSONObject(0).isNull("prevout"))
+    }
+
+    @Test
+    fun `a block's status carries only what is true of the chain it is in`() {
+        val header = JSONObject(
+            """
+            {
+              "hash": "0f9188f13cb7b2c9e5c7b8f9b6a4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6",
+              "confirmations": 120000,
+              "height": 500000,
+              "nextblockhash": "1111111111111111111111111111111111111111111111111111111111111111",
+              "time": 1413410472
+            }
+            """.trimIndent()
+        )
+        val status = EsploraBlockStatus.fromHeader(header)
+        assertTrue(status.inBestChain)
+        assertEquals(500000L, status.height)
+        assertEquals("1".repeat(64), status.nextBest)
+        val json = status.toJson()
+        assertTrue(json.getBoolean("in_best_chain"))
+        assertEquals(500000L, json.getLong("height"))
+        assertEquals("1".repeat(64), json.getString("next_best"))
+
+        // The tip: in the chain, no child.
+        val tip = EsploraBlockStatus.fromHeader(header.apply { remove("nextblockhash") })
+        assertTrue(tip.inBestChain)
+        assertEquals(500000L, tip.height)
+        assertNull(tip.nextBest)
+        assertTrue(tip.toJson().isNull("next_best"))
+
+        // A block on a side chain: Core reports -1 confirmations, and this chain
+        // has neither a height nor a child for it.
+        val stale = EsploraBlockStatus.fromHeader(
+            header.apply { put("confirmations", -1) }
+        )
+        assertTrue(!stale.inBestChain)
+        assertNull(stale.height)
+        assertNull(stale.nextBest)
+        assertTrue(stale.toJson().isNull("height"))
+    }
+
+    @Test
+    fun `an output's spend status is one key when unspent and the spender when spent`() {
+        val unspent = EsploraOutputStatus(spent = false).toJson()
+        assertTrue(!unspent.getBoolean("spent"))
+        assertEquals(1, unspent.length())
+
+        val spent = EsploraOutputStatus(
+            spent = true,
+            txid = "aa".repeat(32),
+            vin = 3L,
+            status = EsploraTxStatus.confirmed(840_000L, "bb".repeat(32), 1710000000L)
+        ).toJson()
+        assertTrue(spent.getBoolean("spent"))
+        assertEquals("a".repeat(64), spent.getString("txid"))
+        assertEquals(3L, spent.getLong("vin"))
+        assertEquals(840_000L, spent.getJSONObject("status").getLong("block_height"))
+
+        // Spent, but by a transaction this node cannot name: the keys are there
+        // and null, which is what a client reading them by name expects.
+        val unknown = EsploraOutputStatus(spent = true).toJson()
+        assertTrue(unknown.getBoolean("spent"))
+        assertTrue(unknown.isNull("txid"))
+        assertTrue(unknown.isNull("vin"))
+        assertTrue(unknown.isNull("status"))
     }
 
     @Test

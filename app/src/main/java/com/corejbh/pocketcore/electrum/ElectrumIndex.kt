@@ -29,6 +29,22 @@ data class ElectrumUtxo(
 /** One line of `blockchain.scripthash.get_history`. */
 data class ElectrumHistoryEntry(val txid: String, val height: Long)
 
+/**
+ * A confirmed spend of a coin the index was watching: which transaction spent
+ * it, with which input, in which block.
+ *
+ * Kept after the coin leaves the unspent set because it is the only record this
+ * node can produce of a spending transaction: it runs without `txindex`, so
+ * given an outpoint nothing else here can name the transaction that took it.
+ * Esplora's `/tx/{txid}/outspend/{n}` is answered from this.
+ */
+data class ElectrumSpend(
+    val txid: String,
+    val vin: Int,
+    val height: Long,
+    val scripthash: String
+)
+
 /** `blockchain.scripthash.get_balance`, in satoshis. */
 data class ElectrumBalance(val confirmed: Long, val unconfirmed: Long)
 
@@ -91,6 +107,15 @@ class ElectrumIndex {
     /** outpoint -> txid of the mempool transaction spending it. */
     private val mempoolSpends = HashMap<ElectrumOutpoint, String>()
 
+    /**
+     * outpoint -> the confirmed spend that removed it, for coins this index held.
+     *
+     * Bounded by the wallet's own activity rather than by the chain: only an
+     * output that was in the unspent set this server serves can enter, and the
+     * scan that rebuilds that set clears it.
+     */
+    private val confirmedSpends = HashMap<ElectrumOutpoint, ElectrumSpend>()
+
     /** txid -> block height, for every confirmed transaction the history names. */
     private val txHeights = HashMap<String, Long>()
 
@@ -143,6 +168,7 @@ class ElectrumIndex {
             txHeights.clear()
             mempool.clear()
             mempoolSpends.clear()
+            confirmedSpends.clear()
             scanHeight = 0L
             scanFinishedAt = 0L
         }
@@ -169,6 +195,9 @@ class ElectrumIndex {
             confirmed.clear()
             history.clear()
             txHeights.clear()
+            // The scan describes the UTXO set as it is now: a spend that
+            // happened before it is not in the set and was never watched here.
+            confirmedSpends.clear()
             for (utxo in utxos) {
                 confirmed[utxo.outpoint] = utxo
                 entryHistory(utxo.scripthash, utxo.txid, utxo.height)
@@ -212,10 +241,13 @@ class ElectrumIndex {
                     changed.add(scripthash)
                     touchedScripts.add(scripthash)
                 }
-                for (input in tx.inputs) {
+                for ((vin, input) in tx.inputs.withIndex()) {
                     if (input.coinbase) continue
                     val outpoint = ElectrumOutpoint(input.txid, input.vout)
                     val spent = confirmed.remove(outpoint) ?: continue
+                    // The coin left while this index was watching: this spend is
+                    // now the only thing that can answer for that outpoint.
+                    confirmedSpends[outpoint] = ElectrumSpend(tx.txid, vin, height, spent.scripthash)
                     entryHistory(spent.scripthash, tx.txid, height)
                     changed.add(spent.scripthash)
                     touchedScripts.add(spent.scripthash)
@@ -394,6 +426,14 @@ class ElectrumIndex {
 
     fun isMempoolTxid(txid: String): Boolean = synchronized(lock) { mempool.containsKey(txid) }
 
+    /**
+     * The confirmed transaction that spent an outpoint this index held, or null
+     * when the spend happened before the index knew the coin, or was never this
+     * index's to watch.
+     */
+    fun spentBy(outpoint: ElectrumOutpoint): ElectrumSpend? =
+        synchronized(lock) { confirmedSpends[outpoint] }
+
     fun mempoolTxids(): Set<String> = synchronized(lock) { mempool.keys.toSet() }
 
     /**
@@ -568,6 +608,9 @@ class ElectrumIndex {
         history.putAll(nextHistory)
         txHeights.clear()
         txHeights.putAll(nextHeights)
+        // Spends are not part of the saved copy: a replayed index knows which
+        // coins it holds, not which transaction took the ones it no longer has.
+        confirmedSpends.clear()
         tipHeight = json.optLong("tipHeight", 0L)
         tipHash = json.optString("tipHash", "")
         scanHeight = json.optLong("scanHeight", 0L)
@@ -588,6 +631,7 @@ class ElectrumIndex {
             for (utxo in staleScripts) confirmed.remove(utxo.outpoint)
             val staleHistory = history.keys.filter { !owners.containsKey(it) }
             for (scripthash in staleHistory) history.remove(scripthash)
+            confirmedSpends.entries.removeAll { !owners.containsKey(it.value.scripthash) }
             val staleMempool = mempool.values.filter { entry ->
                 entry.scripthashes.none { owners.containsKey(it) }
             }

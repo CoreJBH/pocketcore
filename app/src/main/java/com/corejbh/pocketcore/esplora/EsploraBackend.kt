@@ -49,6 +49,15 @@ interface EsploraBackend {
     /** A block's transaction ids in block order. */
     suspend fun blockTxids(hash: String): List<String>
 
+    /**
+     * Where a block stands in this chain; 404 when this node has no such block.
+     *
+     * Separate from [block] because a wallet that follows the tip asks only
+     * this, and because the answer is the same for a block whose bytes were
+     * pruned: the block index and the header are kept.
+     */
+    suspend fun blockStatus(hash: String): EsploraBlockStatus
+
     /** A transaction in Esplora's shape. */
     suspend fun transaction(txid: String): JSONObject
 
@@ -60,6 +69,13 @@ interface EsploraBackend {
 
     /** The Merkle branch that proves [txid] belongs to its block. */
     suspend fun merkleProof(txid: String): EsploraMerkleProof
+
+    /**
+     * Whether output [index] of [txid] is spent, and by what when it is known;
+     * 404 when this node does not have the transaction, 400 when it has no such
+     * output.
+     */
+    suspend fun outputStatus(txid: String, index: Int): EsploraOutputStatus
 
     /** Hands a raw transaction to the node; returns the txid it accepted. */
     suspend fun broadcast(hex: String): String

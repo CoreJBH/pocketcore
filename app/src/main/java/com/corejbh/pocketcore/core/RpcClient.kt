@@ -334,6 +334,17 @@ class RpcClient(
     }
 
     /**
+     * The coin at an outpoint from the node's UTXO set, or null when there is
+     * none - which is what "spent" means.
+     *
+     * `includeMempool` is on so an output a mempool transaction spends reads as
+     * spent before its block exists; a null is not proof that the outpoint ever
+     * existed, which is why the caller checks the transaction first.
+     */
+    suspend fun txOut(txid: String, vout: Int, includeMempool: Boolean = true): JSONObject? =
+        call("gettxout", listOf(txid, vout, includeMempool)) as? JSONObject
+
+    /**
      * The node's fee estimate for [blocks] confirmations, in BTC/kB, or null
      * when it has too little data to give one.
      */

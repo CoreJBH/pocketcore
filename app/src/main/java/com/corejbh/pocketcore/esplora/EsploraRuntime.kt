@@ -8,6 +8,7 @@ import com.corejbh.pocketcore.electrum.ElectrumBlock
 import com.corejbh.pocketcore.electrum.ElectrumHistoryEntry
 import com.corejbh.pocketcore.electrum.ElectrumIndex
 import com.corejbh.pocketcore.electrum.ElectrumMerkle
+import com.corejbh.pocketcore.electrum.ElectrumOutpoint
 import com.corejbh.pocketcore.electrum.ElectrumScripts
 import org.json.JSONObject
 
@@ -117,6 +118,23 @@ class EsploraRuntime(
         } catch (error: RpcException) {
             throw EsploraFailure.notFound(describeMissing(hash, error, "block"))
         }
+    }
+
+    /**
+     * Where a block stands in this chain, from `getblockheader`.
+     *
+     * A pruned node answers this for every block it ever validated: the header
+     * and the block index are kept even when the bytes are gone, which is why
+     * this route works for blocks `/block/{hash}/raw` cannot serve.
+     */
+    override suspend fun blockStatus(hash: String): EsploraBlockStatus {
+        val client = client()
+        val header = try {
+            client.blockHeader(hash)
+        } catch (error: RpcException) {
+            throw EsploraFailure.notFound(describeMissing(hash, error, "block"))
+        }
+        return EsploraBlockStatus.fromHeader(header)
     }
 
     override suspend fun rawBlock(hash: String): ByteArray {
@@ -229,6 +247,111 @@ class EsploraRuntime(
             ?: throw EsploraFailure.serverError("The Merkle branch of $txid could not be built.")
         val (height, _) = blockMetaOf(client, blockHash)
         return EsploraMerkleProof(height, proof.branch, position)
+    }
+
+    /**
+     * Whether one output is spent, and by which transaction when this server can
+     * prove it.
+     *
+     * `gettxout` is the node's own answer from the UTXO set, so `spent` is exact
+     * for confirmed and for mempool spends alike - the same set a balance is
+     * computed from. Naming the spender is the harder half on a node without
+     * `txindex`: there is no index of every spend on the chain here, so the two
+     * places this server can name one are asked in turn.
+     *
+     *  - **The mempool**, through `gettxspendingprevout`, which answers for a
+     *    single outpoint: the funding output of a channel that a force-close is
+     *    spending is answered with that close before its block exists.
+     *  - **The wallet index**, which recorded the block that removed the coin
+     *    from the watched set, with the transaction and input that did it.
+     *
+     * Anything else is reported as spent with the spender left null. A
+     * transaction id that would only be a guess is worse than none: the client
+     * this route exists for fetches the transaction it is given and reports the
+     * block that confirmed it, so a wrong id is a wrong confirmation.
+     */
+    override suspend fun outputStatus(txid: String, outputIndex: Int): EsploraOutputStatus {
+        val client = client()
+        // The transaction has to be one this node can show, both because Esplora
+        // answers 404 for an unknown txid and because the output index can only
+        // be checked against the transaction's own outputs.
+        val tx = verbose(client, txid)
+        val outputCount = tx.optJSONArray("vout")?.length() ?: 0
+        if (outputIndex < 0 || outputIndex >= outputCount) {
+            throw EsploraFailure.badRequest(
+                "Transaction $txid has $outputCount output(s): there is no output $outputIndex to ask about."
+            )
+        }
+        val coin = try {
+            client.txOut(txid, outputIndex)
+        } catch (error: RpcException) {
+            throw EsploraFailure.unavailable(
+                "The node could not say whether output $outputIndex of $txid is spent: " +
+                    (error.message ?: "unknown error")
+            )
+        }
+        if (coin != null) return EsploraOutputStatus(spent = false)
+        mempoolSpender(client, txid, outputIndex)?.let { return it }
+        val confirmed = index.spentBy(ElectrumOutpoint(txid, outputIndex))
+            ?: return EsploraOutputStatus(spent = true)
+        return EsploraOutputStatus(
+            spent = true,
+            txid = confirmed.txid,
+            vin = confirmed.vin.toLong(),
+            status = statusAtHeight(client, confirmed.height)
+        )
+    }
+
+    /**
+     * The confirmation status of the block at [height], or null when the node
+     * cannot name it.
+     *
+     * A block can be reorganised away between the index recording a spend and
+     * this read. That leaves the spend itself certain (`gettxout` said so) and
+     * only the confirmation unknown, which is what a null says here.
+     */
+    private suspend fun statusAtHeight(client: RpcClient, height: Long): EsploraTxStatus? {
+        val hash = runCatching { client.blockHash(height) }.getOrNull() ?: return null
+        val (at, time) = runCatching { blockMetaOf(client, hash) }.getOrNull() ?: return null
+        return EsploraTxStatus.confirmed(at, hash, time)
+    }
+
+    /**
+     * The mempool transaction spending an outpoint, with the input it spends it
+     * with, or null when the mempool holds no such spend.
+     *
+     * The node answers which transaction spends a list of outpoints in one call,
+     * and that answer is the one this route is for: the client that watches a
+     * channel's funding output needs the spending transaction to report the
+     * close. The input's position is read from that transaction's own `vin`; a
+     * transaction whose body this node cannot show still leaves the spend and
+     * the transaction that made it, with only the input index missing.
+     */
+    private suspend fun mempoolSpender(client: RpcClient, txid: String, vout: Int): EsploraOutputStatus? {
+        val spending = runCatching { client.spendingPrevout(listOf(txid to vout)) }
+            .getOrNull()
+            ?.get("$txid:$vout")
+            ?: return null
+        val spender = runCatching { client.rawTransaction(spending) }.getOrNull()
+        val position = spender?.let { inputPosition(it, txid, vout) }
+        return EsploraOutputStatus(
+            spent = true,
+            txid = spending,
+            vin = position?.toLong(),
+            status = EsploraTxStatus.UNCONFIRMED
+        )
+    }
+
+    /** Which of [transaction]'s inputs spends the outpoint, or null when none does. */
+    private fun inputPosition(transaction: JSONObject, txid: String, vout: Int): Int? {
+        val inputs = transaction.optJSONArray("vin") ?: return null
+        for (candidate in 0 until inputs.length()) {
+            val input = inputs.optJSONObject(candidate) ?: continue
+            if (input.optString("txid", "") != txid) continue
+            if (input.optLong("vout", -1L) != vout.toLong()) continue
+            return candidate
+        }
+        return null
     }
 
     override suspend fun broadcast(hex: String): String {

@@ -17,6 +17,7 @@ import org.json.JSONObject
  * GET  /blocks/tip/hash            plain 64-character hash
  * GET  /block-height/{height}      plain block hash
  * GET  /block/{hash}               block JSON
+ * GET  /block/{hash}/status        {"in_best_chain", "height", "next_best"}
  * GET  /block/{hash}/header        plain 80-byte header hex
  * GET  /block/{hash}/raw           raw block bytes
  * GET  /block/{hash}/txids         JSON array of txids
@@ -25,6 +26,7 @@ import org.json.JSONObject
  * GET  /tx/{txid}/raw              raw transaction bytes
  * GET  /tx/{txid}/status           {"confirmed": ...}
  * GET  /tx/{txid}/merkle-proof     {"block_height", "merkle", "pos"}
+ * GET  /tx/{txid}/outspend/{n}     {"spent": ..., "txid", "vin", "status"}
  * POST /tx                        raw hex body -> txid, or 400 with the node's reason
  * GET  /address/{addr}/txs         JSON array of transactions
  * GET  /address/{addr}/utxo        JSON array of unspent outputs
@@ -32,6 +34,13 @@ import org.json.JSONObject
  * GET  /scripthash/{hash}/utxo     the same, by scripthash
  * GET  /fee-estimates              {"1": 2.0, "6": 1.0, ...} in sat/vB
  * ```
+ *
+ * A script's history is served in the three forms Esplora defines:
+ * `/txs`, `/txs/mempool`, and `/txs/chain`. `esplora-client` (and so
+ * `bdk_esplora`, which is what pages through a wallet's history) asks for the
+ * next page as `/txs/chain/{last_seen_txid}` - a **path segment**, not a query
+ * parameter - and honours `?last_seen_txid=` as well for the clients that send
+ * it that way.
  *
  * An unknown path is a 404 with a sentence, a wrong method a 405 naming the one
  * that works, and a malformed hash a 400 - never an empty 200, because a wallet
@@ -106,6 +115,7 @@ class EsploraRouter(private val backend: EsploraBackend) {
         val hash = requireHash(segments[1], "block hash")
         if (segments.size == 2) return EsploraResponse.json(backend.block(hash))
         return when (segments[2]) {
+            "status" -> EsploraResponse.json(backend.blockStatus(hash).toJson())
             "header" -> EsploraResponse.okText(backend.blockHeader(hash))
             "raw" -> EsploraResponse.binary(backend.rawBlock(hash))
             "txids" -> EsploraResponse.json(JSONArray().apply { backend.blockTxids(hash).forEach { put(it) } })
@@ -127,8 +137,36 @@ class EsploraRouter(private val backend: EsploraBackend) {
             "raw" -> EsploraResponse.binary(hexBytes(backend.transactionHex(txid)))
             "status" -> EsploraResponse.json(backend.transactionStatus(txid).toJson())
             "merkle-proof" -> EsploraResponse.json(backend.merkleProof(txid).toJson())
+            "outspend" -> outspendRoute(request, segments, txid)
             else -> throw EsploraFailure.notFound(unknownPath(request.path))
         }
+    }
+
+    /**
+     * `GET /tx/{txid}/outspend/{index}`: whether one output is spent.
+     *
+     * `lightning-transaction-sync` watches a channel's funding output this way,
+     * so the index has to be the output's own and the answer has to be about
+     * that output and no other. A missing index is a 400 rather than a guess at
+     * output 0, and an index the transaction does not have is the backend's
+     * 400: both mean the client asked for something that does not exist, which
+     * no spent-or-not answer can express.
+     */
+    private suspend fun outspendRoute(
+        request: EsploraRequest,
+        segments: List<String>,
+        txid: String
+    ): EsploraResponse {
+        if (segments.size < 4) {
+            throw EsploraFailure.badRequest("An output index follows /tx/{txid}/outspend/.")
+        }
+        if (segments.size > 4) throw EsploraFailure.notFound(unknownPath(request.path))
+        val index = segments[3].toIntOrNull()
+            ?: throw EsploraFailure.badRequest(
+                "An output index is a non-negative integer, not \"${segments[3]}\"."
+            )
+        if (index < 0) throw EsploraFailure.badRequest("An output index is a non-negative integer.")
+        return EsploraResponse.json(backend.outputStatus(txid, index).toJson())
     }
 
     private suspend fun scriptRoute(
@@ -146,21 +184,28 @@ class EsploraRouter(private val backend: EsploraBackend) {
         } else {
             requireHash(segments[1], "scripthash")
         }
+        if (segments[2] == "utxo") {
+            if (segments.size > 3) throw EsploraFailure.notFound(unknownPath(request.path))
+            val array = JSONArray()
+            backend.scriptUtxos(scripthash).forEach { array.put(it.toJson()) }
+            return EsploraResponse.json(array)
+        }
+        if (segments[2] != "txs") throw EsploraFailure.notFound(unknownPath(request.path))
         val filter = when (segments.getOrNull(3)) {
             null -> TxFilter.ALL
             "chain" -> TxFilter.CHAIN
             "mempool" -> TxFilter.MEMPOOL
             else -> throw EsploraFailure.notFound(unknownPath(request.path))
         }
-        return when (segments[2]) {
-            "utxo" -> {
-                val array = JSONArray()
-                backend.scriptUtxos(scripthash).forEach { array.put(it.toJson()) }
-                EsploraResponse.json(array)
-            }
-            "txs" -> listTransactions(scripthash, filter, request)
-            else -> throw EsploraFailure.notFound(unknownPath(request.path))
+        // The cursor `esplora-client` sends is a path segment of its own:
+        // `/txs/chain/{last_seen_txid}`. It only belongs on the chain form -
+        // `/txs/mempool` takes no page and `/txs` pages by starting over - so
+        // anything else after it is a path this server does not have.
+        val cursor = segments.getOrNull(4)
+        if (cursor != null && (filter != TxFilter.CHAIN || segments.size != 5)) {
+            throw EsploraFailure.notFound(unknownPath(request.path))
         }
+        return listTransactions(scripthash, filter, cursor, request)
     }
 
     private suspend fun feeRoute(request: EsploraRequest, segments: List<String>): EsploraResponse {
@@ -196,11 +241,20 @@ class EsploraRouter(private val backend: EsploraBackend) {
      * A script's transactions, in the order Esplora lists them: confirmed by
      * height, then the mempool.
      *
-     * `last_seen_txid` is honoured because `rust-esplora-client` pages through a
+     * The cursor is honoured because `rust-esplora-client` pages through a
      * script by asking again with the last transaction it read: without it the
-     * same page would be returned forever and the wallet would never finish. A
-     * page holds [pageSize] transactions, and the confirmed/unconfirmed split is
-     * what `/txs/chain` and `/txs/mempool` are for.
+     * same page would be returned forever and a wallet would never finish a
+     * scan. It arrives as the last path segment of `/txs/chain/{txid}` - the
+     * form `bdk_esplora` uses - and as `?last_seen_txid=` for clients that send
+     * it that way. A page holds [pageSize] transactions, and the
+     * confirmed/unconfirmed split is what `/txs/chain` and `/txs/mempool` are
+     * for.
+     *
+     * A cursor this history does not hold starts the listing at the beginning
+     * again. That costs one repeated page and keeps a wallet moving: a cursor
+     * can name a mempool transaction (which `/txs/chain` does not list) or a
+     * transaction a reorganisation took out, and the alternative - an error, or
+     * the same page forever - would either fail a sync or loop one.
      *
      * Entries whose transaction this pruned node no longer holds are left out and
      * counted in a `X-PocketCore-Missing-Txs` header: the order and the count of
@@ -210,6 +264,7 @@ class EsploraRouter(private val backend: EsploraBackend) {
     private suspend fun listTransactions(
         scripthash: String,
         filter: TxFilter,
+        cursor: String?,
         request: EsploraRequest
     ): EsploraResponse {
         val history = backend.scriptHistory(scripthash)
@@ -222,7 +277,8 @@ class EsploraRouter(private val backend: EsploraBackend) {
             TxFilter.CHAIN -> ordered.filter { it.height > 0 }
             TxFilter.MEMPOOL -> ordered.filter { it.height == 0L }
         }
-        val lastSeen = request.query["last_seen_txid"]?.takeIf { it.isNotBlank() }
+        val lastSeen = cursor?.takeIf { it.isNotBlank() }
+            ?: request.query["last_seen_txid"]?.takeIf { it.isNotBlank() }
         val start = if (lastSeen == null) {
             0
         } else {
@@ -267,11 +323,11 @@ class EsploraRouter(private val backend: EsploraBackend) {
             appendLine("GET /blocks/tip/height")
             appendLine("GET /blocks/tip/hash")
             appendLine("GET /block-height/{height}")
-            appendLine("GET /block/{hash} | /block/{hash}/header | /block/{hash}/raw | /block/{hash}/txids")
-            appendLine("GET /tx/{txid} | /tx/{txid}/hex | /tx/{txid}/raw | /tx/{txid}/status | /tx/{txid}/merkle-proof")
+            appendLine("GET /block/{hash} | /status | /header | /raw | /txids")
+            appendLine("GET /tx/{txid} | /hex | /raw | /status | /merkle-proof | /outspend/{n}")
             appendLine("POST /tx  (raw transaction hex in the body)")
-            appendLine("GET /address/{address}/txs | /address/{address}/utxo")
-            appendLine("GET /scripthash/{scripthash}/txs | /scripthash/{scripthash}/utxo")
+            appendLine("GET /address/{address}/txs | /utxo")
+            appendLine("GET /scripthash/{scripthash}/txs | /utxo  (…/txs/chain/{last_seen_txid} pages)")
             appendLine("GET /fee-estimates")
             appendLine()
             append(PRUNED_NOTE)

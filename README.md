@@ -156,8 +156,11 @@ Every figure on these screens is an RPC answer from the phone's own node.
 - **An Esplora server for the wallets that speak HTTP.** A second `Esplora server`
   switch in SETTINGS binds `http://127.0.0.1:3000` (3000-3010, loopback only) and
   answers the same wallet session over Esplora's JSON API: tip height and hash,
-  blocks and headers, transactions with their status and Merkle proofs, address
-  and scripthash UTXOs and history, fee estimates, and `POST /tx` broadcast, plus
+  blocks, headers and a block's `status` (in the best chain, its height, its
+  child), transactions with their status, Merkle proofs and the spend status of
+  each output, address and scripthash UTXOs and history - paged the way
+  `esplora-client` asks for it, with the cursor as a path segment
+  (`/txs/chain/{last_seen_txid}`) - fee estimates, and `POST /tx` broadcast, plus
   a plain-text index at `/` that lists them. One `scantxoutset` walk fills the
   index both local servers answer from, so a wallet on either protocol sees the
   same coins; each listener closes its socket when its switch goes off or the
@@ -657,7 +660,7 @@ Only bionic base libraries are needed: `libm.so`, `libdl.so`, `libc.so`.
 # A release build needs the keystore (see "One signature for every release")
 ./gradlew :app:assembleRelease        # -> app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:bundleRelease          # -> app/build/outputs/bundle/release/app-release.aab
-./gradlew :app:testDebugUnitTest      # 531 tests: parsers, formatting, the pulse curve, the guard, the profiles and the two local servers
+./gradlew :app:testDebugUnitTest      # 538 tests: parsers, formatting, the pulse curve, the guard, the profiles and the two local servers
 ./gradlew :app:lintDebug :app:lintRelease
 python3 verify-english.py             # fails if any non-English text sneaks in
 ```
@@ -731,10 +734,12 @@ its own binary.
 - The unit tests run on the JVM, but both local servers were also run against a
   real desktop Bitcoin Core on regtest: the Electrum path through the same code
   and a real socket, and the Esplora path through real HTTP requests - tip,
-  blocks, a transaction with its Merkle proof rebuilt to the header's root, the
-  wallet's UTXOs and a broadcast posted to `POST /tx`. Setting
+  blocks, a block's status, a transaction with its Merkle proof rebuilt to the
+  header's root and a coinbase's fee, the wallet's UTXOs, history paged by path
+  cursor, an output's confirmed and mempool spend, and a broadcast posted to
+  `POST /tx`. Setting
   `POCKETCORE_LIVE_BITCOIND=/path/to/bitcoind` makes
-  `./gradlew :app:testDebugUnitTest` run them beside the 531, and they are skipped
+  `./gradlew :app:testDebugUnitTest` run them beside the 538, and they are skipped
   without that variable. A wallet app reaching `127.0.0.1:50001` or
   `127.0.0.1:3000` on the phone is what a device install still has to show.
 
