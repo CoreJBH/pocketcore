@@ -178,14 +178,22 @@ object NodePaths {
      * the offset: the bind evidence of a start sits in the first bytes of its
      * own window, and reading the tail instead would drop exactly that line.
      *
-     * A file that is **shorter than the offset** was truncated, and the window
-     * then starts at 0. Core rewrites debug.log at startup when
-     * `-shrinkdebugfile=1` keeps it (it keeps the recent tail and drops the
-     * rest), so the offset a start recorded can sit past the end of the file it
-     * came from. Reading from the offset would return nothing at all, the bind
-     * line written after the shrink would be missed, [ListenerFallback] would
-     * call the port foreign and the node it just launched would be killed - a
-     * healthy daemon taken for a stranger because its log got shorter.
+     * A file that is **shorter than the offset** was truncated. Core rewrites
+     * debug.log at startup when `-shrinkdebugfile=1` keeps it (it keeps the
+     * recent tail and drops the rest), so the offset a start recorded can sit
+     * past the end of the file it came from. Reading from the offset would
+     * return nothing at all, the bind line written after the shrink would be
+     * missed, [ListenerFallback] would call the port foreign and the node it
+     * just launched would be killed - a healthy daemon taken for a stranger
+     * because its log got shorter.
+     *
+     * Such a read begins at the **end** of the file instead, and not at 0
+     * (versionCode 29): the line it is looking for is the one this start writes
+     * *after* the shrink, so it sits in the tail. Beginning at 0 read the first
+     * megabyte of a kept tail that can be larger than that, which left the new
+     * bind line outside the window and produced exactly the false FOREIGN verdict
+     * the fallback exists to avoid. Reading from the end keeps the window on the
+     * bytes that matter, and the cap still holds.
      *
      * The kept tail is why such a window is reported as
      * [LogWindow.fromStartAfterShrink] and not as an ordinary read: it holds the
@@ -202,7 +210,14 @@ object NodePaths {
             RandomAccessFile(file, "r").use { access ->
                 val length = access.length()
                 val shrunk = offset > length
-                val start = if (shrunk) 0L else offset.coerceIn(0L, length)
+                // A shrunken log is read from its tail: the bind line this start
+                // wrote is at the end, and the first megabytes of a kept tail are
+                // the previous run's lines.
+                val start = if (shrunk) {
+                    maxOf(0L, length - maxBytes.coerceAtLeast(0).toLong())
+                } else {
+                    offset.coerceIn(0L, length)
+                }
                 val wanted = minOf(length - start, maxBytes.coerceAtLeast(0).toLong()).toInt()
                 access.seek(start)
                 val bytes = ByteArray(wanted)

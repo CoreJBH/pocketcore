@@ -70,26 +70,60 @@ class StorageBudgetTest {
         // what the load writes: Core writes a second chainstate beside the one
         // that is already there and keeps both until validation catches up
         // (versionCode 21).
-        val snapshot = 9 * gib
+        val snapshot = 6 * gib
         val chainstate = 13 * gib
+        // A chainstate larger than what the file becomes is the measured estimate.
         assertEquals(13 * gib + StorageBudget.RESERVE_BYTES, StorageBudget.requiredLoadBytes(snapshot, chainstate))
-        // A phone whose chainstate is smaller than the file is estimated from the
-        // file, because the new chainstate holds the same coins.
-        assertEquals(9 * gib + StorageBudget.RESERVE_BYTES, StorageBudget.requiredLoadBytes(snapshot, 4 * gib))
+        // A chainstate smaller than what the file becomes is estimated from the
+        // file: the new chainstate holds the same coins, in leveldb's layout.
+        assertEquals(
+            StorageBudget.expandedSnapshotBytes(snapshot) + StorageBudget.RESERVE_BYTES,
+            StorageBudget.requiredLoadBytes(snapshot, 4 * gib)
+        )
         // An unknown figure is not a reason to under-count the known one.
-        assertEquals(9 * gib + StorageBudget.RESERVE_BYTES, StorageBudget.requiredLoadBytes(snapshot, -1L))
+        assertEquals(
+            StorageBudget.expandedSnapshotBytes(snapshot) + StorageBudget.RESERVE_BYTES,
+            StorageBudget.requiredLoadBytes(snapshot, -1L)
+        )
         assertEquals(13 * gib + StorageBudget.RESERVE_BYTES, StorageBudget.requiredLoadBytes(-1L, chainstate))
         assertEquals(0L, StorageBudget.requiredLoadBytes(-1L, -1L))
+    }
+
+    @Test
+    fun aNewPhonePlansForTheLeveldbExpansionOfTheFile() {
+        // A phone with no chainstate of its own has only the file to measure,
+        // and the file is smaller than what it loads into: the published mainnet
+        // snapshot (8.7 GiB) becomes a 13.29 GB chainstate, about 1.53x. The old
+        // rule compared the free space with the file's size alone, so a phone
+        // with room for 9 GiB started a load that needed 14 and ran out in the
+        // middle of it (versionCode 29).
+        val snapshot = 9 * gib
+        val expanded = StorageBudget.expandedSnapshotBytes(snapshot)
+        assertEquals(9 * gib * 16 / 10, expanded)
+        // The expansion is more than the 1.53x the published snapshot shows.
+        assertTrue(expanded > 9 * gib * 153 / 100)
+        assertEquals(expanded + StorageBudget.RESERVE_BYTES, StorageBudget.requiredLoadBytes(snapshot, 0L))
+        // A phone with room for the file but not for what it becomes is refused.
+        assertFalse(StorageBudget.fitsLoad(9 * gib + StorageBudget.RESERVE_BYTES, snapshot, 0L))
+        assertTrue(StorageBudget.fitsLoad(expanded + StorageBudget.RESERVE_BYTES, snapshot, 0L))
+        // An unknown size and an absurd one are still handled.
+        assertEquals(0L, StorageBudget.expandedSnapshotBytes(0L))
+        assertEquals(0L, StorageBudget.expandedSnapshotBytes(-1L))
+        assertEquals(Long.MAX_VALUE, StorageBudget.expandedSnapshotBytes(Long.MAX_VALUE))
     }
 
     @Test
     fun theLoadRefusesWhenOnlyTheSecondChainstateWouldFit() {
         val snapshot = 9 * gib
         val chainstate = 13 * gib
+        val expanded = StorageBudget.expandedSnapshotBytes(snapshot)
         // Free space that would have satisfied the old rule (the file's size plus
         // the reserve) is no longer enough.
         assertFalse(StorageBudget.fitsLoad(9 * gib + StorageBudget.RESERVE_BYTES, snapshot, chainstate))
-        assertTrue(StorageBudget.fitsLoad(13 * gib + StorageBudget.RESERVE_BYTES, snapshot, chainstate))
+        // Nor is the size of the chainstate already on the phone, when the file
+        // becomes a larger one.
+        assertFalse(StorageBudget.fitsLoad(13 * gib + StorageBudget.RESERVE_BYTES, snapshot, chainstate))
+        assertTrue(StorageBudget.fitsLoad(expanded + StorageBudget.RESERVE_BYTES, snapshot, chainstate))
         // Unknown free space still never blocks, and neither does an unknown pair.
         assertTrue(StorageBudget.fitsLoad(-1L, snapshot, chainstate))
         assertTrue(StorageBudget.fitsLoad(1 * gib, -1L, -1L))
@@ -99,11 +133,13 @@ class StorageBudgetTest {
     fun theLoadMessageNamesBothChainstates() {
         val message = StorageBudget.loadShortageMessage(9 * gib, 13 * gib, 5 * gib)
         assertTrue(message.startsWith("Not enough free space to activate this snapshot:"))
-        assertTrue(message.contains("second chainstate of about 13.0 GB"))
+        // The file becomes a larger chainstate: 9 GiB of snapshot is planned for
+        // as 14.4 GB of leveldb, which is more than the 13 GiB chainstate here.
+        assertTrue(message.contains("second chainstate of about 14.4 GB"))
         assertTrue(message.contains("13.0 GB chainstate already on the phone"))
-        assertTrue(message.contains("needs 13.1 GB free"))
+        assertTrue(message.contains("needs 14.5 GB free"))
         assertTrue(message.contains("the phone has 5.0 GB"))
-        assertTrue(message.contains("Free up 8.1 GB and try again."))
+        assertTrue(message.contains("Free up 9.5 GB and try again."))
     }
 
     @Test

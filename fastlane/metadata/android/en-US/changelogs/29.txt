@@ -1,0 +1,16 @@
+versionCode 29 (1.3.1)
+
+- Fixed: a debug.log that Core shrinks no longer makes the app take its own
+  running node for a stranger and stop it.
+- The local wallet servers now notice a chain reorganisation and roll back to
+  the fork, or rebuild the index when the fork is deeper; a block the node
+  pruned no longer freezes the index.
+- A snapshot load plans for the space it really needs: the file grows about
+  1.6x when Core turns it into a chainstate.
+- Both wallet servers limit connections, idle time, line length, subscriptions
+  and in-flight requests, and refuse to bind anything but 127.0.0.1.
+- BROADCAST shows the outputs, amount, fee and size, and waits for you to
+  confirm before anything is sent.
+- The bundled daemon's SHA-256 is pinned in the build and checked when the app
+  is packaged; RPC replies are read with a size limit.
+- A copied descriptor or debug log is removed after a minute on Android 13 too.

@@ -111,11 +111,35 @@ if (gradle.startParameter.taskNames.any { taskNeedsBundledDaemon(it) }) {
             "Run scripts/build-bitcoind-android.sh or restore app/src/main/jniLibs/arm64-v8a/libbitcoind.so."
     }
 }
+
+// The SHA-256 this repository expects the bundled daemon to have.
+//
+// Until versionCode 29 the hash was read from whatever file happened to be at
+// that path and embedded in the APK, which made the runtime check circular: a
+// build whose libbitcoind.so had been replaced hashed the replacement, recorded
+// that hash, and shipped an app that happily verified - and executed - the
+// replacement. The value below is pinned in the repository, so the two are
+// compared instead: a packaging build whose daemon does not match fails here,
+// before an APK exists. A builder that compiles the daemon from source (F-Droid)
+// updates this line together with the binary it produces.
+val pinnedBitcoindSha256 =
+    "6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02"
+
 val bitcoindSha256: String = if (bitcoindBinary.isFile) {
     MessageDigest.getInstance("SHA-256").digest(bitcoindBinary.readBytes())
         .joinToString("") { byte -> "%02x".format(byte) }
 } else {
     ""
+}
+
+if (gradle.startParameter.taskNames.any { taskNeedsBundledDaemon(it) }) {
+    require(bitcoindSha256 == pinnedBitcoindSha256) {
+        "The bundled daemon at ${bitcoindBinary.absolutePath} has SHA-256 $bitcoindSha256, " +
+            "not the pinned $pinnedBitcoindSha256. This build would ship an executable " +
+            "nobody in this repository has verified. Restore the pinned libbitcoind.so, or " +
+            "- when the daemon is rebuilt from source on purpose - update " +
+            "pinnedBitcoindSha256 in app/build.gradle.kts to the new file's hash."
+    }
 }
 
 android {
@@ -436,12 +460,41 @@ android {
         // actually drops the subscription, and the Electrum card's balance counts
         // what the mempool has spent and created. versionName moves to 1.3.0; the
         // daemon, the package, the data directory and the signing are unchanged.
-        versionCode = 28
-        versionName = "1.3.0"
+        // versionCode 29: the 1.3.1 review, nine findings. debug.log that Core
+        // shrinks is read from its tail, so the bind line of the run that is
+        // starting is inside the window instead of the previous run's lines; the
+        // Electrum chain is checked against the node at its own tip on every
+        // pass and rolled back through a short undo log - or rebuilt from
+        // scantxoutset when the fork is deeper than that, or when a block the
+        // index still needs was pruned away; a snapshot load plans for the
+        // 1.6x leveldb expansion of the file a new phone has no chainstate to
+        // measure against; both local servers cap their connections, idle time,
+        // line length, subscriptions and in-flight requests and refuse to bind
+        // anything but loopback; the Esplora reader refuses Transfer-Encoding and
+        // a second Content-Length; the RPC client reads a bounded reply and keeps
+        // no cache and follows no redirect; the daemon's hash is pinned in the
+        // build instead of read from the file it checks; BROADCAST shows the
+        // outputs, fee and vsize and waits for a confirmation; the thermal
+        // guard's state has one lock, a sync profile change and the export's
+        // pre-flight reads are awaited instead of silently skipped, and the
+        // descriptor scan's polling job belongs to the scan it reports on; the
+        // headers notification carries its object in an array as protocol 1.4
+        // says, block.headers reports the reply cap (200) as `max`, amounts in the
+        // watch-only scan are integer satoshis, and a copy of a descriptor is
+        // cleared on Android 13 too - by a listener that knows whether the
+        // clipboard still holds it. versionName moves to 1.3.1; the daemon, the
+        // package, the data directory and the signing are unchanged.
+        versionCode = 29
+        versionName = "1.3.1"
 
         // The hash of the bundled daemon, embedded for the integrity check in
-        // BitcoindNode.prepareBinary().
-        buildConfigField("String", "BITCOIND_SHA256", "\"$bitcoindSha256\"")
+        // BitcoindNode.prepareBinary(). It is the value pinned above, which the
+        // packaging step has already compared with the file (versionCode 29).
+        buildConfigField(
+            "String",
+            "BITCOIND_SHA256",
+            "\"${if (bitcoindSha256 == pinnedBitcoindSha256) pinnedBitcoindSha256 else bitcoindSha256}\""
+        )
 
         ndk {
             // The bundled bitcoind is a single aarch64-linux-android executable.

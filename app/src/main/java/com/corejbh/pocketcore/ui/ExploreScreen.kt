@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -28,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.corejbh.pocketcore.core.BlockInfo
+import com.corejbh.pocketcore.core.BroadcastReview
 import com.corejbh.pocketcore.core.DescriptorScanController
 import com.corejbh.pocketcore.core.DescriptorState
 import com.corejbh.pocketcore.core.ExplorerController
@@ -474,9 +477,15 @@ private fun BroadcastCard(explorer: ExplorerState, context: android.content.Cont
         val parsed = RawTransaction.parse(explorer.broadcastInput)
         val bytes = RawTransaction.byteLength(explorer.broadcastInput)
         ActionButton(
-            if (explorer.broadcastBusy) "BROADCASTING..." else "BROADCAST",
+            when {
+                explorer.broadcastBusy || explorer.broadcastReviewBusy -> "CHECKING..."
+                else -> "BROADCAST"
+            },
+            // The press checks the transaction and opens the confirmation; it
+            // never sends anything by itself (versionCode 29).
             onClick = { ExplorerController.broadcast() },
-            enabled = ready && !explorer.broadcastBusy && parsed is RawTransaction.Parsed.Valid,
+            enabled = ready && !explorer.broadcastBusy && !explorer.broadcastReviewBusy &&
+                parsed is RawTransaction.Parsed.Valid,
             filled = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -485,7 +494,8 @@ private fun BroadcastCard(explorer: ExplorerState, context: android.content.Cont
             Muted(
                 when (parsed) {
                     is RawTransaction.Parsed.Invalid -> parsed.reason
-                    is RawTransaction.Parsed.Valid -> "$bytes bytes ready to send"
+                    is RawTransaction.Parsed.Valid ->
+                        "$bytes bytes. BROADCAST shows the outputs and the fee for you to check before it is sent."
                 },
                 color = if (parsed is RawTransaction.Parsed.Invalid) PocketColors.Warning else PocketColors.Faint
             )
@@ -525,7 +535,87 @@ private fun BroadcastCard(explorer: ExplorerState, context: android.content.Cont
                 Muted(note, color = PocketColors.Muted)
             }
         }
+        explorer.broadcastReview?.let { review ->
+            BroadcastConfirmDialog(review)
+        }
     }
+}
+
+/**
+ * What the user is asked to check before a raw transaction leaves the app.
+ *
+ * Every number in it is the node's own answer ([BroadcastReview]): the outputs
+ * with the addresses the transaction pays, the total, the fee and the virtual
+ * size, and the txid the node computed. A transaction a wallet hands over as hex
+ * is not something to send on a button press (versionCode 29).
+ */
+@Composable
+private fun BroadcastConfirmDialog(review: BroadcastReview) {
+    AlertDialog(
+        onDismissRequest = { ExplorerController.cancelBroadcastReview() },
+        title = { Text(text = "Send this transaction?", color = PocketColors.Text, fontSize = 16.sp) },
+        text = {
+            Column {
+                Text(
+                    text = if (review.outputs.size == 1) "1 output" else "${review.outputs.size} outputs",
+                    color = PocketColors.Muted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp
+                )
+                SpacerH(6)
+                review.outputs.take(6).forEach { output ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                        Text(
+                            text = output.address ?: "non-standard script",
+                            color = PocketColors.Text,
+                            fontSize = 10.sp,
+                            fontFamily = Mono,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = formatBtc(output.valueSats, withUnit = false),
+                            color = PocketColors.Text,
+                            fontSize = 10.sp,
+                            fontFamily = Mono
+                        )
+                    }
+                }
+                if (review.outputs.size > 6) {
+                    Muted("and ${review.outputs.size - 6} more outputs", color = PocketColors.Faint)
+                }
+                SpacerH(8)
+                Divider()
+                SpacerH(8)
+                InfoRow("Total out", formatBtc(review.totalOutSats))
+                InfoRow(
+                    "Fee",
+                    review.feeSats?.let { "${formatBtc(it)} (${formatSats(it)})" } ?: "not reported"
+                )
+                InfoRow("Virtual size", "${formatCount(review.vsize)} vB")
+                InfoRow("Txid", middleHash(review.txid, 10, 8), copyValue = review.txid)
+                SpacerH(8)
+                Muted(
+                    "Checked by this phone's own node. Once it is sent it cannot be taken back.",
+                    color = PocketColors.Faint
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { ExplorerController.confirmBroadcast() }) {
+                Text(text = "BROADCAST", color = PocketColors.Accent, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { ExplorerController.cancelBroadcastReview() }) {
+                Text(text = "CANCEL", color = PocketColors.Muted)
+            }
+        },
+        containerColor = PocketColors.CardElevated
+    )
 }
 
 @Composable

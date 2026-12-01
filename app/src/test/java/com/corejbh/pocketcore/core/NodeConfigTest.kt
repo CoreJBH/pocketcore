@@ -122,4 +122,41 @@ class NodeConfigTest {
         assertFalse(lines.contains("listen=0"))
         assertFalse(lines.contains("dnsseed=0"))
     }
+
+    @Test
+    fun noConfIsWrittenWithoutAnRpcCredentialPair() {
+        // `rpcauth=:<salt>$<hash>` is a line Core cannot check a client against,
+        // and the app would have started a daemon it has no usable password for
+        // (versionCode 29).
+        for (empty in listOf("user only" to ("abcd" to ""), "password only" to ("" to password))) {
+            val (user, secret) = empty.second
+            val failure = try {
+                NodeConfig.content(
+                    NodeSettingsState(network = BitcoinNetwork.MAINNET, rpcUser = user, rpcPassword = secret),
+                    8332,
+                    8333
+                )
+                null
+            } catch (error: IllegalArgumentException) {
+                error
+            }
+            assertTrue("${empty.first} must be refused", failure != null)
+        }
+    }
+
+    @Test
+    fun aSnapshotNameCannotLeaveItsDirectoryOrHide() {
+        // The name comes from a document the user picked. None of these can
+        // become a path outside the snapshot directory, and none stays hidden.
+        assertEquals("snapshot.dat", NodeConfig.snapshotFileName(".."))
+        assertEquals("snapshot.dat", NodeConfig.snapshotFileName("."))
+        assertEquals("snapshot.dat", NodeConfig.snapshotFileName(""))
+        assertEquals("hidden.dat", NodeConfig.snapshotFileName(".hidden"))
+        assertEquals("passwd.dat", NodeConfig.snapshotFileName("../../etc/passwd"))
+        assertEquals("passwd.dat", NodeConfig.snapshotFileName("..\\..\\windows\\passwd"))
+        assertEquals("utxo-mainnet.dat", NodeConfig.snapshotFileName("utxo-mainnet.dat"))
+        assertEquals("utxo_mainnet.dat", NodeConfig.snapshotFileName("utxo mainnet"))
+        // A character outside `A-Z 0-9 . _ -` is replaced, not dropped.
+        assertEquals("caf_.dat", NodeConfig.snapshotFileName("caf\u00e9"))
+    }
 }

@@ -330,6 +330,20 @@ object NodeController {
      */
     private var thermalJob: Job? = null
     private var thermalState = ThermalState()
+
+    /**
+     * Serializes the thermal guard's state machine.
+     *
+     * [thermalTick] is called from the guard's own timer and from
+     * [setThermalGuard] when the user flips the switch, and [stopProcess] resets
+     * the state a start inherits. Two of those running at once read the same
+     * [thermalState] and the later writer's step decides what the guard does -
+     * including sending `setnetworkactive` twice or undoing a pause the other pass
+     * just made (versionCode 29). The lock covers only the read-step-write of the
+     * state machine; the RPC the step asks for runs outside it, so a slow daemon
+     * cannot hold the guard's lock.
+     */
+    private val thermalLock = Mutex()
     private var pulseTail: DebugLogTail? = null
     /** When the log-category change was last asked for, monotonic. */
     private var pulseLogAttemptAt = 0L
@@ -699,40 +713,50 @@ object NodeController {
     }
 
     fun applySettingsAndMaybeRestart(restartIfRunning: Boolean = true) {
-        scope.launch {
-            awaitSettings()
-            mutex.withLock {
-                val config = settings.state.value
-                val networkChanged = _state.value.config.network != config.network
-                _state.update {
-                    it.copy(
-                        config = config,
-                        effectiveRpcPort = if (networkChanged || it.effectiveRpcPort <= 0) {
-                            config.network.rpcPort
-                        } else {
-                            it.effectiveRpcPort
-                        },
-                        effectiveP2pPort = if (networkChanged || it.effectiveP2pPort <= 0) {
-                            config.network.p2pPort
-                        } else {
-                            it.effectiveP2pPort
-                        },
-                        portNote = if (networkChanged) null else it.portNote
-                    )
-                }
-                if (node.isAlive()) {
-                    if (restartIfRunning) {
-                        stopProcess(graceful = true)
-                        autoRetried = false
-                        beginStartLocked(config)
-                    }
-                } else if (_state.value.status == NodeStatus.WAITING) {
-                    val gate = gateReason()
-                    if (gate == null && config.shouldRun) beginStartLocked(config)
-                }
+        scope.launch { applySettingsNow(restartIfRunning) }
+    }
+
+    /**
+     * The body of [applySettingsAndMaybeRestart], awaitable.
+     *
+     * [setSyncProfile] used to call the fire-and-forget entry point and then post
+     * its message: the message could say the node restarts while the restart had
+     * not been decided yet, and two settings writes could interleave their
+     * restarts. A caller that needs the decision made awaits this instead.
+     */
+    private suspend fun applySettingsNow(restartIfRunning: Boolean) {
+        awaitSettings()
+        mutex.withLock {
+            val config = settings.state.value
+            val networkChanged = _state.value.config.network != config.network
+            _state.update {
+                it.copy(
+                    config = config,
+                    effectiveRpcPort = if (networkChanged || it.effectiveRpcPort <= 0) {
+                        config.network.rpcPort
+                    } else {
+                        it.effectiveRpcPort
+                    },
+                    effectiveP2pPort = if (networkChanged || it.effectiveP2pPort <= 0) {
+                        config.network.p2pPort
+                    } else {
+                        it.effectiveP2pPort
+                    },
+                    portNote = if (networkChanged) null else it.portNote
+                )
             }
-            evaluatePolicy()
+            if (node.isAlive()) {
+                if (restartIfRunning) {
+                    stopProcess(graceful = true)
+                    autoRetried = false
+                    beginStartLocked(config)
+                }
+            } else if (_state.value.status == NodeStatus.WAITING) {
+                val gate = gateReason()
+                if (gate == null && config.shouldRun) beginStartLocked(config)
+            }
         }
+        evaluatePolicy()
     }
 
     /**
@@ -750,7 +774,9 @@ object NodeController {
             if (settings.state.value.syncProfile == profile) return@launch
             val wasRunning = node.isAlive()
             settings.setSyncProfile(profile)
-            applySettingsAndMaybeRestart(restartIfRunning = true)
+            // Awaited: the message below describes what this call did, so the
+            // restart has to be decided (and begun) before it is posted.
+            applySettingsNow(restartIfRunning = true)
             _state.update {
                 it.copy(
                     message = if (wasRunning) {
@@ -1074,7 +1100,20 @@ object NodeController {
             // the bind has no password to answer with.
             settings.rotateCredentials()
             val activeConfig = settings.state.value
-            NodeConfig.write(appContext, activeConfig, ports.rpc, ports.p2p)
+            // A conf cannot be written without a credential pair (NodeConfig
+            // refuses to write an rpcauth line from empty strings), and a start
+            // that went on to launch a daemon nobody could authenticate to would
+            // fail every call after it. Reported as a start failure instead of
+            // thrown out of the coroutine (versionCode 29).
+            try {
+                NodeConfig.write(appContext, activeConfig, ports.rpc, ports.p2p)
+            } catch (error: IllegalArgumentException) {
+                fail(
+                    "The RPC credentials were not ready for this start: " +
+                        (error.message ?: "the user or the password is empty.")
+                )
+                return
+            }
             rpc = RpcClient(ports.rpc, activeConfig.rpcUser, activeConfig.rpcPassword)
             startedAt = System.currentTimeMillis()
             _state.update {
@@ -1238,17 +1277,25 @@ object NodeController {
     private suspend fun thermalTick() {
         val reading = ThermalSensor.read(appContext)
         val config = settings.state.value
-        val state = ThermalGuard.restore(thermalState, config.thermalPause)
-        val facts = ThermalGuard.facts(
-            guardEnabled = config.thermalGuard,
-            shouldRun = config.shouldRun,
-            policyPaused = policyPaused,
-            status = _state.value.status,
-            phase = state.phase,
-            networkActive = _state.value.network?.networkActive
-        )
-        val step = ThermalGuard.step(state, reading, facts)
-        thermalState = step.state
+        // The state machine is read, stepped and written under its own lock, so
+        // the timer and a switch flip cannot each step the state the other is
+        // about to replace (versionCode 29). The command it asks for runs after
+        // the lock is released: it is an RPC, and a slow daemon must not hold the
+        // guard's state.
+        val step = thermalLock.withLock {
+            val state = ThermalGuard.restore(thermalState, config.thermalPause)
+            val facts = ThermalGuard.facts(
+                guardEnabled = config.thermalGuard,
+                shouldRun = config.shouldRun,
+                policyPaused = policyPaused,
+                status = _state.value.status,
+                phase = state.phase,
+                networkActive = _state.value.network?.networkActive
+            )
+            val next = ThermalGuard.step(state, reading, facts)
+            thermalState = next.state
+            next
+        }
         if (step.command != ThermalCommand.NONE) applyThermal(step.command)
         // The network is known to be on again and no pause is owed any more: the
         // record that outlived the previous process is dropped with it. A network
@@ -1685,7 +1732,9 @@ object NodeController {
         // the network on, which Core does by itself, so a recorded pause from this
         // run would be a lie about the next one (versionCode 26).
         if (settings.state.value.thermalPause) settings.setThermalPause(false)
-        thermalState = ThermalState()
+        // The guard's state belongs to the daemon that just went away; a tick that
+        // is midway through its step must not write it back.
+        thermalLock.withLock { thermalState = ThermalState() }
         if (!node.isAlive()) {
             node.destroy()
             rpc = null
@@ -1981,14 +2030,35 @@ object NodeController {
                 // rolled back to the newest official checkpoint, which is what
                 // makes the file usable on another phone.
                 val checkpoint = AssumeUtxo.latest(network)
-                val blocked = runCatching { client.blockchainInfo() }.getOrNull()?.let { chain ->
-                    checkpointExportProblem(
-                        syncedBlocks = chain.blocks,
-                        pruned = chain.pruned,
-                        pruneHeight = chain.pruneHeight,
-                        checkpoint = checkpoint
-                    )
+                // The pre-flight read is part of the decision, not a bonus: a node
+                // that cannot be read now would have been answered with "no
+                // problem found" and dumped for minutes into a state nobody
+                // checked. The failure is reported as the export's error
+                // (versionCode 29).
+                val chain = try {
+                    client.blockchainInfo()
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    updateWithStateLock {
+                        it.copy(
+                            snapshotExport = SnapshotExportModel(
+                                fileName = name,
+                                checkpoint = checkpoint,
+                                error = "The node could not be read before the dump: " +
+                                    (error.message ?: "no answer from bitcoind") +
+                                    " Nothing was dumped."
+                            )
+                        )
+                    }
+                    return@run
                 }
+                val blocked = checkpointExportProblem(
+                    syncedBlocks = chain.blocks,
+                    pruned = chain.pruned,
+                    pruneHeight = chain.pruneHeight,
+                    checkpoint = checkpoint
+                )
                 if (blocked != null) {
                     updateWithStateLock {
                         it.copy(
@@ -2004,9 +2074,28 @@ object NodeController {
                 // The checkpoint names a block hash. Asking the node for its own
                 // block at that height is what ties the built-in value to the
                 // chain on disk: a mismatch means the dump would not be the
-                // snapshot another phone expects, so nothing is dumped.
-                val nodeHash = runCatching { client.blockHash(checkpoint.height) }.getOrNull()
-                if (nodeHash != null && !nodeHash.equals(checkpoint.blockHash, ignoreCase = true)) {
+                // snapshot another phone expects, so nothing is dumped. An answer
+                // that never arrived is the same refusal - it just cannot name
+                // the block it disagreed with (versionCode 29).
+                val nodeHash = try {
+                    client.blockHash(checkpoint.height)
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    updateWithStateLock {
+                        it.copy(
+                            snapshotExport = SnapshotExportModel(
+                                fileName = name,
+                                checkpoint = checkpoint,
+                                error = "This node could not name the block at ${formatCount(checkpoint.height)}, " +
+                                    "so the dump could not be checked against the official checkpoint: " +
+                                    (error.message ?: "no answer from bitcoind") + " Nothing was dumped."
+                            )
+                        )
+                    }
+                    return@run
+                }
+                if (!nodeHash.equals(checkpoint.blockHash, ignoreCase = true)) {
                     updateWithStateLock {
                         it.copy(
                             snapshotExport = SnapshotExportModel(

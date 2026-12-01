@@ -9,6 +9,7 @@ import com.corejbh.pocketcore.core.NodeController
 import com.corejbh.pocketcore.core.NodeSettingsState
 import com.corejbh.pocketcore.core.NodeStatus
 import com.corejbh.pocketcore.core.NodeUiState
+import com.corejbh.pocketcore.core.RpcClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,6 +25,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -117,6 +120,15 @@ object ElectrumController {
     /** How long to wait for the node's settings before reading the wallet list. */
     private const val SETTINGS_WAIT_MS = 20_000L
 
+    /**
+     * How many heights a reorganisation is walked down before a scan is chosen.
+     *
+     * A mainnet reorg is one or two blocks. Walking more than this costs one RPC
+     * per block, and the undo log only keeps [ElectrumIndex]'s last 144 blocks
+     * anyway; past the walk, `scantxoutset` is both cheaper and more honest.
+     */
+    private const val MAX_REORG_WALK = 12
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _state = MutableStateFlow(ElectrumState())
@@ -185,6 +197,17 @@ object ElectrumController {
     @Volatile private var sessionFingerprint: String = ""
 
     /**
+     * The descriptors this session watches, kept so the index can be rebuilt
+     * from a scan without preparing the wallets again.
+     *
+     * A reorganisation deeper than the index's undo log, and a block the node has
+     * pruned away, are both answered by walking the UTXO set again: the index has
+     * no honest way to describe a chain it cannot read, and the scan is the one
+     * source of truth this server has (versionCode 29).
+     */
+    @Volatile private var sessionPaths: List<ElectrumRuntime.DescriptorPath> = emptyList()
+
+    /**
      * When a build that ended in an error may be tried again by itself.
      *
      * It counts failures from every way a session can fail, not only from an
@@ -243,55 +266,64 @@ object ElectrumController {
             is Descriptors.Parsed.Valid -> Unit
         }
         scope.launch {
-            if (wallets.size >= ElectrumWallets.MAX_WALLETS) {
-                _state.update {
-                    it.copy(message = "Up to ${ElectrumWallets.MAX_WALLETS} wallets can be served. Remove one first.")
+            // The wallet list and the session that reads it are changed from the
+            // same places a node state emission can arrive from. Reading the count,
+            // appending and then restarting the session under the lifecycle lock is
+            // what keeps a restart from starting between the append and the
+            // persist, with a wallet list the other half never sees.
+            lifecycle.withLock {
+                if (wallets.size >= ElectrumWallets.MAX_WALLETS) {
+                    _state.update {
+                        it.copy(message = "Up to ${ElectrumWallets.MAX_WALLETS} wallets can be served. Remove one first.")
+                    }
+                    return@withLock
                 }
-                return@launch
+                val network = NodeController.settings.state.value.network
+                val duplicate = wallets.firstOrNull { it.input.equals(text, ignoreCase = true) }
+                if (duplicate != null) {
+                    _state.update { it.copy(message = "That wallet is already registered.") }
+                    return@withLock
+                }
+                val wallet = ElectrumWallet(
+                    id = UUID.randomUUID().toString(),
+                    label = ElectrumWallets.defaultLabel(text, emptyList()),
+                    input = text,
+                    network = network.name,
+                    descriptors = emptyList(),
+                    addedAt = System.currentTimeMillis()
+                )
+                wallets = wallets + wallet
+                persistWallets()
+                // A new wallet is a new build, so a count of failures from the old one
+                // no longer describes it.
+                retry.recordSuccess()
+                publish()
+                _state.update { it.copy(message = "Wallet registered") }
+                // A running session has to pick the new wallet up: its addresses have
+                // not been derived and its coins are not in the index yet.
+                if (sessionJob?.isActive == true) restartSessionLocked("Reading the new wallet")
             }
-            val network = NodeController.settings.state.value.network
-            val duplicate = wallets.firstOrNull { it.input.equals(text, ignoreCase = true) }
-            if (duplicate != null) {
-                _state.update { it.copy(message = "That wallet is already registered.") }
-                return@launch
-            }
-            val wallet = ElectrumWallet(
-                id = UUID.randomUUID().toString(),
-                label = ElectrumWallets.defaultLabel(text, emptyList()),
-                input = text,
-                network = network.name,
-                descriptors = emptyList(),
-                addedAt = System.currentTimeMillis()
-            )
-            wallets = wallets + wallet
-            persistWallets()
-            // A new wallet is a new build, so a count of failures from the old one
-            // no longer describes it.
-            retry.recordSuccess()
-            publish()
-            _state.update { it.copy(message = "Wallet registered") }
-            // A running session has to pick the new wallet up: its addresses have
-            // not been derived and its coins are not in the index yet.
-            if (sessionJob?.isActive == true) restartSession("Reading the new wallet")
         }
         return true
     }
 
     fun removeWallet(id: String) {
         scope.launch {
-            val before = wallets.size
-            wallets = wallets.filterNot { it.id == id }
-            if (wallets.size == before) return@launch
-            walletErrors = walletErrors - id
-            persistWallets()
-            retry.recordSuccess()
-            // The removed wallet's scripts are no longer watched: its coins and
-            // its history leave the index with it, so a balance cannot outlive
-            // the row that showed it.
-            runtime.refreshOwners(wallets)
-            index.pruneUnowned()
-            publish()
-            _state.update { it.copy(message = "Wallet removed") }
+            lifecycle.withLock {
+                val before = wallets.size
+                wallets = wallets.filterNot { it.id == id }
+                if (wallets.size == before) return@withLock
+                walletErrors = walletErrors - id
+                persistWallets()
+                retry.recordSuccess()
+                // The removed wallet's scripts are no longer watched: its coins and
+                // its history leave the index with it, so a balance cannot outlive
+                // the row that showed it.
+                runtime.refreshOwners(wallets)
+                index.pruneUnowned()
+                publish()
+                _state.update { it.copy(message = "Wallet removed") }
+            }
         }
     }
 
@@ -425,13 +457,16 @@ object ElectrumController {
     }
 
     private suspend fun restartSession(detail: String) {
-        lifecycle.withLock {
-            val key = sessionKey
-            val network = NodeController.settings.state.value.network
-            _state.update { it.copy(detail = detail) }
-            if (key == null) return@withLock
-            startSession(key, network)
-        }
+        lifecycle.withLock { restartSessionLocked(detail) }
+    }
+
+    /** [restartSession] for a caller that already holds the lifecycle lock. */
+    private fun restartSessionLocked(detail: String) {
+        val key = sessionKey
+        val network = NodeController.settings.state.value.network
+        _state.update { it.copy(detail = detail) }
+        if (key == null) return
+        startSession(key, network)
     }
 
     /** Closes the listener and drops the session; the wallets stay registered. */
@@ -485,6 +520,7 @@ object ElectrumController {
         }
         val paths = prepared.flatMap { it.paths }
         runtime.derive(paths, network)
+        sessionPaths = paths
         sessionFingerprint = fingerprint(paths)
         publish()
 
@@ -583,19 +619,41 @@ object ElectrumController {
                 delay(POLL_INTERVAL_MS)
                 continue
             }
+            val network = nodeState.config.network
             val tip = nodeState.blockchain?.blocks ?: 0L
+            // The chain is checked before anything is followed, every pass: a
+            // reorganisation at or below the index's tip leaves coins and history
+            // that no block on the chain backs any more, and a tip that is still
+            // the node's own height is exactly the case the old `tip > height`
+            // condition could never see (versionCode 29).
+            if (!verifyChain(client, network, tip)) return
             var height = index.tip().first
             if (tip > height) {
+                var rebuilds = 0
                 while (height < tip) {
                     val follow = runtime.followBlocks(client, height + 1, tip)
-                    if (follow.processed == 0) break
+                    if (follow.processed == 0) {
+                        // A block the node no longer has (pruned under a snapshot,
+                        // or a fork deeper than the undo log) stops the walk for
+                        // good unless the index is rebuilt: the old code broke out
+                        // here and every later pass broke out at the same height.
+                        if (follow.failure != null && rebuilds == 0) {
+                            rebuilds++
+                            val reason = "This node no longer has block ${height + 1}; reading the UTXO set again"
+                            if (!rebuildFromScan(network, reason)) return
+                            height = index.tip().first
+                            if (height >= tip) break
+                            continue
+                        }
+                        break
+                    }
                     height = follow.nextHeight - 1
                     if (follow.changed.isNotEmpty()) server?.notifyScripthashes(follow.changed)
                     if (!scope.isActive) return
                     delay(40)
                 }
                 server?.notifyHeaders()
-                saveIndex(nodeState.config.network, sessionFingerprint)
+                saveIndex(network, sessionFingerprint)
             }
             val changed = runtime.syncMempool(client)
             if (changed.isNotEmpty()) server?.notifyScripthashes(changed)
@@ -603,6 +661,171 @@ object ElectrumController {
             publish()
             delay(POLL_INTERVAL_MS)
         }
+    }
+
+    /**
+     * Compares the index's tip with the node's chain, and repairs it when they
+     * disagree.
+     *
+     * The index is rolled back to the last height where its recorded hash still
+     * matches `getblockhash`; the blocks above it are then read again by the
+     * following walk, so a transaction that was re-mined at another height gets
+     * its history from the block that carries it now. A fork below the undo log,
+     * or a tip the node cannot answer for at all, is rebuilt from a scan instead.
+     *
+     * Returns false when the index could not be repaired; the session then ends in
+     * the state the rebuild published rather than following a chain it cannot
+     * describe.
+     */
+    private suspend fun verifyChain(client: RpcClient, network: BitcoinNetwork, nodeTip: Long): Boolean {
+        val (height, hash) = index.tip()
+        if (height <= 0L || hash.isEmpty()) return true
+        // A node whose chain is shorter than the index has already left the blocks
+        // above its tip. Asking it for the index's own height would answer "block
+        // height out of range", which is why the walk starts at the node's tip.
+        if (nodeTip > 0L && height > nodeTip) {
+            return when (val fork = findForkPoint(client, nodeTip)) {
+                is ForkLookup.Point -> rollBackTo(fork.height, height, network)
+                ForkLookup.BeyondLog -> rebuildFromScan(
+                    network,
+                    "The node's chain is shorter than the blocks this index can roll back; scanning the UTXO set again"
+                )
+                ForkLookup.Unreadable -> true
+            }
+        }
+        val nodeHash = try {
+            client.blockHash(height)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            // The node did not answer. That is not a disagreement about the
+            // chain, and a rebuild on a busy daemon would be an expensive way to
+            // misread it: the next pass asks again.
+            return true
+        }
+        if (nodeHash.equals(hash, ignoreCase = true)) return true
+        return when (val fork = findForkPoint(client, height)) {
+            is ForkLookup.Point -> rollBackTo(fork.height, height, network)
+            ForkLookup.BeyondLog -> rebuildFromScan(
+                network,
+                "The chain forked below the blocks this index can roll back; scanning the UTXO set again"
+            )
+            ForkLookup.Unreadable -> true
+        }
+    }
+
+    /** Applies a known fork point to the index, or rebuilds when it cannot be described. */
+    private suspend fun rollBackTo(fork: Long, from: Long, network: BitcoinNetwork): Boolean {
+        val changed = index.rollbackTo(fork)
+        if (index.tip().second.isEmpty()) {
+            // rollbackTo could not describe the point it reached: the log did not
+            // reach the fork after all.
+            return rebuildFromScan(
+                network,
+                "The chain forked below the blocks this index can roll back; scanning the UTXO set again"
+            )
+        }
+        if (changed.isNotEmpty()) server?.notifyScripthashes(changed)
+        saveIndex(network, sessionFingerprint)
+        runtime.note = "The chain reorganised below block $from; the index was rolled back to block $fork."
+        runtime.note?.let { text -> _state.update { it.copy(note = text) } }
+        return true
+    }
+
+    /** What a fork walk found. */
+    private sealed class ForkLookup {
+        /** The highest height where the index and the node still agree. */
+        data class Point(val height: Long) : ForkLookup()
+
+        /** The fork is deeper than the undo log, or deeper than the walk goes. */
+        object BeyondLog : ForkLookup()
+
+        /** The node could not be asked; this is not a verdict about the chain. */
+        object Unreadable : ForkLookup()
+    }
+
+    /**
+     * The highest height at or below [tip] where the index and the node agree.
+     *
+     * Only heights the undo log covers are asked about, and the walk stops at
+     * [MAX_REORG_WALK] blocks: a disagreement that reaches deeper than that is a
+     * rebuild, not a rollback, and walking a whole chain one RPC at a time would
+     * be a worse answer than the scan it is trying to avoid. A failed RPC is
+     * [ForkLookup.Unreadable] and decides nothing - the next pass asks again.
+     */
+    private suspend fun findForkPoint(client: RpcClient, tip: Long): ForkLookup {
+        var height = tip
+        var walked = 0
+        while (height > 0 && walked < MAX_REORG_WALK) {
+            val recorded = index.hashAt(height) ?: return ForkLookup.BeyondLog
+            val onChain = try {
+                client.blockHash(height)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                return ForkLookup.Unreadable
+            }
+            if (recorded.equals(onChain, ignoreCase = true)) return ForkLookup.Point(height)
+            if (!index.canRollbackTo(height - 1)) return ForkLookup.BeyondLog
+            height--
+            walked++
+        }
+        return ForkLookup.BeyondLog
+    }
+
+    /**
+     * Rebuilds the index from `scantxoutset` over the session's descriptors.
+     *
+     * This is the honest answer to a chain the index cannot describe any more: a
+     * scan reads the UTXO set as it is and replaces the confirmed state with it.
+     * The scan goes through the same sensitive gate as every other chainstate
+     * walk, so it is only ever sent to a daemon this app has proved is its own.
+     */
+    private suspend fun rebuildFromScan(network: BitcoinNetwork, reason: String): Boolean {
+        val paths = sessionPaths
+        if (paths.isEmpty()) return false
+        val open = NodeController.openSensitiveRpc()
+        val call = open.call
+        if (call == null) {
+            _state.update {
+                it.copy(phase = ElectrumPhase.WAITING_NODE, detail = open.refusal, error = null, progress = 0.0)
+            }
+            return false
+        }
+        _state.update { it.copy(phase = ElectrumPhase.SCANNING, detail = reason, progress = 0.0, error = null) }
+        val outcome = runtime.scan(call.client, paths) { fraction ->
+            _state.update { it.copy(progress = fraction) }
+        }
+        if (outcome.error != null) {
+            retry.recordFailure()
+            _state.update { it.copy(phase = ElectrumPhase.ERROR, error = outcome.error, progress = 0.0) }
+            return false
+        }
+        val problem = NodeController.sensitiveReplyProblem(call)
+        if (problem != null) {
+            _state.update {
+                it.copy(
+                    phase = ElectrumPhase.WAITING_NODE,
+                    detail = "The node changed while the scan ran: $problem",
+                    progress = 0.0
+                )
+            }
+            return false
+        }
+        saveIndex(network, sessionFingerprint)
+        server?.notifyScripthashes(index.allScripthashes())
+        server?.notifyHeaders()
+        retry.recordSuccess()
+        _state.update {
+            it.copy(
+                phase = ElectrumPhase.RUNNING,
+                detail = null,
+                progress = 1.0,
+                scanHeight = outcome.height
+            )
+        }
+        publish()
+        return true
     }
 
     /** The Electrum switch on its own, which decides whether the TCP listener opens. */
@@ -663,13 +886,31 @@ object ElectrumController {
 
     private fun saveIndex(network: BitcoinNetwork, fingerprint: String) {
         if (fingerprint.isEmpty()) return
+        val file = indexFile(network)
+        val temp = File(file.parentFile, "${file.name}.tmp")
         runCatching {
-            val file = indexFile(network)
             file.parentFile?.mkdirs()
             val payload = index.exportState()
                 .put("network", network.name)
                 .put("descriptors", fingerprint)
-            file.writeText(payload.toString())
+            // Written beside the index and moved over it: a process killed while
+            // the file was being written used to leave a truncated JSON that the
+            // next start had to ignore and rescan. The rename is atomic, so the
+            // index file is always one complete copy (versionCode 29).
+            temp.writeText(payload.toString())
+            try {
+                Files.move(
+                    temp.toPath(),
+                    file.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE
+                )
+            } catch (error: Exception) {
+                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        }.onFailure { error ->
+            runCatching { temp.delete() }
+            Log.w(TAG, "The Electrum index could not be saved: ${error.message}")
         }
     }
 

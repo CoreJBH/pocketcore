@@ -148,7 +148,12 @@ object DescriptorScanController {
                 )
             }
             try {
-                val info = client.descriptorInfo(valid.descriptor)
+                // `descriptorInfo` is an RPC like any other, and ABORT can arrive
+                // while it is in flight: without the same check the scan's other
+                // answers get, the reply came back, the progress poller was
+                // started, and a scan nobody wants kept asking `scantxoutset` for
+                // its percentage (versionCode 29).
+                val info = answerIfStillWanted { client.descriptorInfo(valid.descriptor) }
                 if (info.hasPrivateKeys) {
                     _state.update {
                         it.copy(busy = false, error = "That descriptor contains a private key. Only watch-only descriptors are allowed.")
@@ -207,8 +212,16 @@ object DescriptorScanController {
         }
     }
 
-    private fun startProgressPolling(client: RpcClient) {
-        pollJob = scope.launch {
+    /**
+     * Starts the progress poller as a child of the scan that reports it.
+     *
+     * The poller used to be launched on the controller's scope, so ABORT had to
+     * cancel it by hand - and a path that missed that cancel left a loop asking a
+     * daemon about a scan that was over. A child of the scan job ends when the
+     * scan ends, whichever way it ends (versionCode 29).
+     */
+    private fun CoroutineScope.startProgressPolling(client: RpcClient) {
+        pollJob = launch {
             while (isActive) {
                 delay(1_500)
                 val status = runCatching { client.scanStatus() }.getOrNull() ?: continue

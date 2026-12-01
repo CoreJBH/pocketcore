@@ -5,6 +5,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -12,11 +14,13 @@ import java.io.BufferedWriter
 import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.io.Reader
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -35,6 +39,19 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Every connection is handled on its own thread, so a wallet that opens a
  * subscription and stops reading cannot block another wallet, and every request
  * is answered on a coroutine because most of them wait on the node's RPC.
+ *
+ * **What a stranger cannot do with the port** (versionCode 29). Loopback only,
+ * and the check is made on the address [start] is given rather than trusted to
+ * the caller ([start] refuses anything that is not a loopback address). At most
+ * [MAX_CONNECTIONS] sockets are served at once: past that the accept is closed
+ * immediately, so the thread-per-connection design has a ceiling instead of one
+ * thread per opened socket. A connection that sends nothing for
+ * [IDLE_TIMEOUT_MS] is closed ([Socket.soTimeout]), a line longer than
+ * [MAX_LINE_CHARS] is answered with an error and the connection is closed, one
+ * connection may hold at most [MAX_SUBSCRIPTIONS] scripthash subscriptions, and
+ * at most [MAX_IN_FLIGHT] requests are answered at the same time across the
+ * server - each of them waits on the node, and an unbounded launch per request
+ * was a way to queue thousands of RPCs behind a 200-byte line.
  *
  * **Lifecycle.** [start] binds and returns the port that was actually opened;
  * [stop] closes the listening socket and every client socket, which is what ends
@@ -57,6 +74,16 @@ class ElectrumServer(
 
     private val connections = CopyOnWriteArrayList<Connection>()
 
+    /**
+     * Caps the requests being answered at once across every connection.
+     *
+     * Each answer may be one RPC to the daemon, and the daemon is on the same
+     * phone: a wallet (or anything that can reach the port) that pipelines a
+     * thousand requests used to launch a thousand coroutines that all queue on the
+     * node's RPC listener. Past this many, a request waits for a permit instead.
+     */
+    private val dispatchPermits = Semaphore(MAX_IN_FLIGHT)
+
     /** The port this server listens on, or 0 before [start]. */
     @Volatile var port: Int = 0
         private set
@@ -76,6 +103,14 @@ class ElectrumServer(
     @Throws(IOException::class)
     fun start(host: String = LOOPBACK, preferredPort: Int = DEFAULT_PORT, attempts: Int = PORT_ATTEMPTS): Int {
         if (running.get()) return port
+        // The wallet server is a loopback service, and that is a property of
+        // this function rather than of its caller: an address of 0.0.0.0 (or a
+        // LAN address) would serve the wallet's balances and the node's mempool
+        // to the whole network the phone is on.
+        val address = InetAddress.getByName(host)
+        if (!address.isLoopbackAddress) {
+            throw IOException("The Electrum server only binds a loopback address, not $host.")
+        }
         var lastError: IOException? = null
         var chosen = 0
         for (offset in 0 until attempts) {
@@ -83,7 +118,7 @@ class ElectrumServer(
             val socket = ServerSocket()
             try {
                 socket.reuseAddress = true
-                socket.bind(InetSocketAddress(InetAddress.getByName(host), candidate))
+                socket.bind(InetSocketAddress(address, candidate))
                 serverSocket = socket
                 chosen = candidate
                 break
@@ -161,6 +196,14 @@ class ElectrumServer(
                 if (running.get()) Log.w(TAG, "Electrum accept failed: ${error.message}")
                 break
             }
+            // Past the ceiling the socket is closed instead of served: a wallet
+            // that cannot connect is told so at once, and the app keeps its
+            // threads for the wallets that are already here.
+            if (!connectionsAllowed(connections.size)) {
+                Log.w(TAG, "Electrum connection refused: $MAX_CONNECTIONS already open")
+                runCatching { socket.close() }
+                continue
+            }
             val connection = Connection(socket)
             connections.add(connection)
             publishConnectionCount()
@@ -201,8 +244,21 @@ class ElectrumServer(
         @Volatile private var headersSubscribed = false
         @Volatile private var lastHeaderHeight: Long = -1L
 
+        /**
+         * The header hex this connection was last told about.
+         *
+         * The height alone is not enough: a reorganisation at the same height
+         * replaces the header without moving the tip, and a wallet that is never
+         * told has a stale header for a block the index has already rolled back
+         * (versionCode 29).
+         */
+        @Volatile private var lastHeaderHex: String = ""
+
         fun start() {
-            socket.soTimeout = 0
+            // A connection that sends nothing is closed by the read timeout; a
+            // wallet keeps its socket alive with requests (server.ping at least)
+            // or simply reconnects, which the protocol allows at any time.
+            socket.soTimeout = IDLE_TIMEOUT_MS
             runCatching { socket.tcpNoDelay = true }
             val thread = Thread({ readLoop() }, "pocketcore-electrum-client")
             readerThread = thread
@@ -214,10 +270,20 @@ class ElectrumServer(
             try {
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
                 while (!closed.get()) {
-                    val line = reader.readLine() ?: break
+                    val line = try {
+                        readLineBounded(reader) ?: break
+                    } catch (tooLong: LineTooLong) {
+                        // The framing is lost - there is no telling where this
+                        // line ends - so the answer is sent and the connection
+                        // ends with it.
+                        write(errorResponse(JSONObject.NULL, ElectrumError.INVALID_REQUEST, "the request line is too long"))
+                        break
+                    }
                     if (line.isBlank()) continue
                     handleLine(line)
                 }
+            } catch (error: SocketTimeoutException) {
+                // An idle connection, closed by the read timeout above.
             } catch (error: SocketException) {
                 // The peer or stop() closed the socket; nothing to report.
             } catch (error: IOException) {
@@ -225,6 +291,29 @@ class ElectrumServer(
             } finally {
                 close()
                 remove(this)
+            }
+        }
+
+        /**
+         * One line, read no further than [MAX_LINE_CHARS].
+         *
+         * `BufferedReader.readLine()` has no ceiling: a socket that never sends a
+         * newline made the app grow a string until the heap ran out. A line at the
+         * cap is refused ([LineTooLong]) and the caller closes the connection.
+         */
+        private fun readLineBounded(reader: Reader): String? {
+            val builder = StringBuilder(128)
+            while (true) {
+                val next = reader.read()
+                if (next < 0) return if (builder.isEmpty()) null else builder.toString()
+                if (next == '\n'.code) {
+                    if (builder.isNotEmpty() && builder[builder.length - 1] == '\r') {
+                        builder.setLength(builder.length - 1)
+                    }
+                    return builder.toString()
+                }
+                if (builder.length >= MAX_LINE_CHARS) throw LineTooLong()
+                builder.append(next.toChar())
             }
         }
 
@@ -250,37 +339,57 @@ class ElectrumServer(
             val method = request.optString("method", "")
             val params = request.optJSONArray("params") ?: JSONArray()
             scope.launch {
-                try {
-                    val scripthash = protocol.subscribedScripthash(method, params)
-                    if (protocol.subscribesHeaders(method)) {
-                        val tip = protocol.handle(method, params)
-                        headersSubscribed = true
-                        lastHeaderHeight = (tip as? JSONObject)?.optLong("height") ?: lastHeaderHeight
-                        write(resultResponse(id, tip))
-                        return@launch
-                    }
-                    val result = protocol.handle(method, params)
-                    if (scripthash != null) {
-                        // The subscribe call's result *is* the current status; it
-                        // is remembered so the next notification only fires when
-                        // the status really changed.
-                        val text = if (result == JSONObject.NULL) null else result as? String
-                        subscriptions[scripthash] = text ?: ""
-                    }
-                    // An unsubscribe ends this connection's interest in the
-                    // script. The protocol answers `true`; dropping the entry is
-                    // what makes it true - the notification loop compares against
-                    // the subscriptions it holds.
-                    protocol.unsubscribedScripthash(method, params)?.let { dropped ->
-                        subscriptions.remove(dropped)
-                    }
-                    write(resultResponse(id, result))
-                } catch (error: ElectrumError) {
-                    write(errorResponse(id, error.code, error.message.orEmpty()))
-                } catch (error: Exception) {
-                    Log.w(TAG, "Electrum request $method failed: ${error.message}")
-                    write(errorResponse(id, ElectrumError.INTERNAL, error.message ?: "internal error"))
+                dispatchPermits.withPermit {
+                    answer(id, method, params)
                 }
+            }
+        }
+
+        /** Answers one request, with a permit from [dispatchPermits] held. */
+        private suspend fun answer(id: Any, method: String, params: JSONArray) {
+            try {
+                val scripthash = protocol.subscribedScripthash(method, params)
+                if (scripthash != null && !subscriptions.containsKey(scripthash) &&
+                    !subscriptionsAllowed(subscriptions.size)
+                ) {
+                    write(
+                        errorResponse(
+                            id,
+                            ElectrumError.SERVER,
+                            "this connection already holds $MAX_SUBSCRIPTIONS subscriptions"
+                        )
+                    )
+                    return
+                }
+                if (protocol.subscribesHeaders(method)) {
+                    val tip = protocol.handle(method, params)
+                    headersSubscribed = true
+                    lastHeaderHeight = (tip as? JSONObject)?.optLong("height") ?: lastHeaderHeight
+                    lastHeaderHex = (tip as? JSONObject)?.optString("hex") ?: lastHeaderHex
+                    write(resultResponse(id, tip))
+                    return
+                }
+                val result = protocol.handle(method, params)
+                if (scripthash != null) {
+                    // The subscribe call's result *is* the current status; it
+                    // is remembered so the next notification only fires when
+                    // the status really changed.
+                    val text = if (result == JSONObject.NULL) null else result as? String
+                    subscriptions[scripthash] = text ?: ""
+                }
+                // An unsubscribe ends this connection's interest in the
+                // script. The protocol answers `true`; dropping the entry is
+                // what makes it true - the notification loop compares against
+                // the subscriptions it holds.
+                protocol.unsubscribedScripthash(method, params)?.let { dropped ->
+                    subscriptions.remove(dropped)
+                }
+                write(resultResponse(id, result))
+            } catch (error: ElectrumError) {
+                write(errorResponse(id, error.code, error.message.orEmpty()))
+            } catch (error: Exception) {
+                Log.w(TAG, "Electrum request $method failed: ${error.message}")
+                write(errorResponse(id, ElectrumError.INTERNAL, error.message ?: "internal error"))
             }
         }
 
@@ -318,12 +427,18 @@ class ElectrumServer(
                 } catch (error: Exception) {
                     null
                 } ?: return@launch
-                if (tip.height == lastHeaderHeight) return@launch
+                if (tip.height == lastHeaderHeight && tip.hex == lastHeaderHex) return@launch
                 lastHeaderHeight = tip.height
+                lastHeaderHex = tip.hex
+                // Protocol 1.4 sends the tip object inside `params` as a
+                // one-element array. The bare object this used to send is what
+                // `blockchain.headers.subscribe` *returns*, not what its
+                // notification carries, and a wallet reading `params[0]` saw
+                // nothing at all (versionCode 29).
                 write(
                     notification(
                         "blockchain.headers.subscribe",
-                        JSONObject().put("height", tip.height).put("hex", tip.hex)
+                        JSONArray().put(JSONObject().put("height", tip.height).put("hex", tip.hex))
                     )
                 )
             }
@@ -380,5 +495,58 @@ class ElectrumServer(
 
         /** How many ports above the default are tried before a start fails. */
         const val PORT_ATTEMPTS = 10
+
+        /**
+         * Sockets served at once.
+         *
+         * Each one owns a reader thread, so this is what bounds the server's
+         * threads. One wallet opens one or two connections; 64 leaves room for a
+         * wallet that reconnects while its old socket is still closing and still
+         * keeps the ceiling where a phone can hold it.
+         */
+        const val MAX_CONNECTIONS = 64
+
+        /** Requests answered at once across the server; the rest wait a turn. */
+        const val MAX_IN_FLIGHT = 16
+
+        /**
+         * Longest line this server will read.
+         *
+         * A broadcast is the one request that is large: a standard transaction is
+         * at most 100 kvB, or 200,000 hex characters, and 2 MB leaves an order of
+         * magnitude of room. A line past it is refused and the connection ends.
+         *
+         * The limit is a character count. A request is UTF-8 and a JSON object, so
+         * a byte and a character are the same size for what a wallet sends.
+         */
+        const val MAX_LINE_CHARS = 2 * 1024 * 1024
+
+        /** Scripthash subscriptions one connection may hold. */
+        const val MAX_SUBSCRIPTIONS = 256
+
+        /**
+         * How long a connection may go without sending anything.
+         *
+         * Electrum wallets send `server.ping` (or another request) well inside
+         * this; a socket that never sends anything is holding a thread for
+         * nothing. Ten minutes is long enough that a wallet which treats the
+         * connection as a subscription channel is not cut off between blocks.
+         */
+        const val IDLE_TIMEOUT_MS = 10 * 60 * 1000
     }
+
+    /** A line that reached [MAX_LINE_CHARS] without ending. */
+    private class LineTooLong : Exception()
 }
+
+/**
+ * Whether one more socket may be served.
+ *
+ * Pulled out of the accept loop so the ceiling is a fact about a number rather
+ * than a property of a socket table: a test can ask about 63, 64 and 65 without
+ * opening sixty-four sockets.
+ */
+internal fun connectionsAllowed(current: Int): Boolean = current < ElectrumServer.MAX_CONNECTIONS
+
+/** Whether a connection may add one more scripthash subscription. */
+internal fun subscriptionsAllowed(current: Int): Boolean = current < ElectrumServer.MAX_SUBSCRIPTIONS

@@ -104,12 +104,31 @@ class NodePathsReadTest {
 
     @Test
     fun aShrunkenLogIsStillCapped() {
-        // The reset offset makes the whole current file the window, so the cap
-        // still applies: a log that was truncated and then grew past a megabyte
-        // cannot be read into one array.
+        // A truncated log is read from its end, so the cap still applies: a log
+        // that was truncated and then grew past a megabyte cannot be read into one
+        // array.
         val file = tempFile("Z".repeat(3 * 1024 * 1024))
         val text = NodePaths.readFrom(file, 5_000_000L)
         assertEquals(NodePaths.MAX_LOG_READ_BYTES, text.length)
+    }
+
+    @Test
+    fun aShrunkenLogIsReadFromItsEndSoTheNewestBindLineIsSeen() {
+        // The line a start is looking for is written *after* Core shrank the log,
+        // so it sits at the end of the kept tail. Reading the first megabyte of a
+        // larger tail dropped exactly that line and a healthy node was called
+        // FOREIGN and killed (versionCode 29).
+        val previousRun = "2026-11-22T05:10:02Z [http] Binding RPC on address 127.0.0.1 port 8332\n"
+        val padding = "2026-11-22T05:10:03Z [net] filler line from the previous run\n"
+        val thisRun = "2026-11-22T05:12:10Z [http] Binding RPC on address 127.0.0.1 port 8332\n"
+        val file = tempFile(previousRun + padding.repeat(40_000) + thisRun)
+        assertTrue(file.length() > NodePaths.MAX_LOG_READ_BYTES)
+
+        val window = NodePaths.readFromWindow(file, file.length() + 1_000)
+        assertTrue(window.fromStartAfterShrink)
+        assertTrue(window.text.length <= NodePaths.MAX_LOG_READ_BYTES)
+        assertTrue(window.text.endsWith(thisRun))
+        assertTrue(ListenerFallback.rpcBindConfirmed(window.text, 8332, sinceMillis = 1_795_324_329_000L))
     }
 
     @Test

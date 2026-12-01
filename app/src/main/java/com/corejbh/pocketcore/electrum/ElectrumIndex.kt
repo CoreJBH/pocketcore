@@ -119,8 +119,41 @@ class ElectrumIndex {
     /** txid -> block height, for every confirmed transaction the history names. */
     private val txHeights = HashMap<String, Long>()
 
+    /**
+     * The last few blocks this index applied, newest last, so a reorganisation
+     * can be undone without walking the chainstate again.
+     *
+     * A block entry records the coins it took out of the unspent set (a rollback
+     * has to put them back), the mempool entries it cleared because it mined
+     * them, and the tip it replaced. Coins the block *added* need no record:
+     * anything confirmed above the rollback height leaves the set by its height.
+     * The log is capped at [MAX_UNDO_BLOCKS]; a fork deeper than that, or one
+     * whose blocks the node has pruned, is answered by a fresh `scantxoutset`
+     * scan instead (versionCode 29).
+     */
+    private val undo = ArrayDeque<BlockUndo>()
+
+    private data class BlockUndo(
+        val height: Long,
+        val hash: String,
+        val previousTipHeight: Long,
+        val previousTipHash: String,
+        val removedUtxos: List<ElectrumUtxo>,
+        val droppedMempool: List<MempoolEntry>
+    )
+
     private var tipHeight = 0L
     private var tipHash = ""
+
+    /**
+     * The block a scan or an imported index left the tip at.
+     *
+     * The undo log starts at the first block applied *after* the base, so the
+     * base's own hash is not in it; the fork walk needs it to recognise a fork
+     * that reaches exactly back to where the scan ended (versionCode 29).
+     */
+    private var anchorHeight = 0L
+    private var anchorHash = ""
     private var scanHeight = 0L
     private var scanFinishedAt = 0L
 
@@ -198,6 +231,10 @@ class ElectrumIndex {
             // The scan describes the UTXO set as it is now: a spend that
             // happened before it is not in the set and was never watched here.
             confirmedSpends.clear()
+            // A scan is a new base: the blocks applied before it describe a
+            // chain the scan has just re-read, and undoing one of them would
+            // restore a coin the set no longer has.
+            undo.clear()
             for (utxo in utxos) {
                 confirmed[utxo.outpoint] = utxo
                 entryHistory(utxo.scripthash, utxo.txid, utxo.height)
@@ -219,11 +256,15 @@ class ElectrumIndex {
     fun applyBlock(height: Long, hash: String, txs: List<ElectrumTx>): Set<String> {
         synchronized(lock) {
             val changed = LinkedHashSet<String>()
+            val removed = ArrayList<ElectrumUtxo>()
+            val dropped = ArrayList<MempoolEntry>()
+            val previousTipHeight = tipHeight
+            val previousTipHash = tipHash
             for (tx in txs) {
                 // A transaction that was in the mempool and is now mined must not
                 // be counted twice: its mempool entry goes first, and the block's
                 // own view of it is what remains.
-                dropMempoolLocked(tx.txid, changed)
+                dropMempoolLocked(tx.txid, changed, dropped)
                 val touchedScripts = LinkedHashSet<String>()
                 for (output in tx.outputs) {
                     val script = output.scriptHex.lowercase()
@@ -247,6 +288,7 @@ class ElectrumIndex {
                     val spent = confirmed.remove(outpoint) ?: continue
                     // The coin left while this index was watching: this spend is
                     // now the only thing that can answer for that outpoint.
+                    removed.add(spent)
                     confirmedSpends[outpoint] = ElectrumSpend(tx.txid, vin, height, spent.scripthash)
                     entryHistory(spent.scripthash, tx.txid, height)
                     changed.add(spent.scripthash)
@@ -259,6 +301,15 @@ class ElectrumIndex {
             if (tipHeight == 0L || height > tipHeight) {
                 tipHeight = height
                 tipHash = hash
+            }
+            // Only a block that advanced the tip is undoable: a block at or below
+            // it was applied by a caller that did not roll back first, and the
+            // entry would describe a step of a chain the tip has already left.
+            if (height > previousTipHeight) {
+                undo.addLast(
+                    BlockUndo(height, hash, previousTipHeight, previousTipHash, removed, dropped)
+                )
+                while (undo.size > MAX_UNDO_BLOCKS) undo.removeFirst()
             }
             return changed
         }
@@ -314,8 +365,13 @@ class ElectrumIndex {
         }
     }
 
-    private fun dropMempoolLocked(txid: String, changed: MutableSet<String>) {
+    private fun dropMempoolLocked(
+        txid: String,
+        changed: MutableSet<String>,
+        dropped: MutableList<MempoolEntry>? = null
+    ) {
         val entry = mempool.remove(txid) ?: return
+        dropped?.add(entry)
         changed.addAll(entry.scripthashes)
         rebuildMempoolSpendsLocked()
     }
@@ -331,10 +387,114 @@ class ElectrumIndex {
         synchronized(lock) {
             tipHeight = height
             tipHash = hash
+            if (height > 0L && hash.isNotEmpty()) {
+                anchorHeight = height
+                anchorHash = hash
+            }
         }
     }
 
     fun tip(): Pair<Long, String> = synchronized(lock) { tipHeight to tipHash }
+
+    /**
+     * The block hash this index recorded at [height], or null when it is beyond
+     * the undo log.
+     *
+     * This is how a caller finds where a reorganisation forked: walk down from
+     * the tip while the node's `getblockhash(height)` still equals what the index
+     * applied there.
+     */
+    fun hashAt(height: Long): String? = synchronized(lock) {
+        if (height == tipHeight) return tipHash
+        if (height == anchorHeight && anchorHash.isNotEmpty()) return anchorHash
+        undo.lastOrNull { it.height == height }?.hash
+    }
+
+    /**
+     * True when [height] is a point this index can still roll back to.
+     *
+     * At or above the tip there is nothing to undo. Below it, the undo log has to
+     * reach back to the block at [height] + 1 - otherwise the blocks that have to
+     * be undone are gone from the log, and the chainstate has to be walked again.
+     */
+    fun canRollbackTo(height: Long): Boolean = synchronized(lock) {
+        if (height >= tipHeight) return true
+        val oldest = undo.firstOrNull() ?: return false
+        oldest.height <= height + 1
+    }
+
+    /**
+     * Undoes every block above [height], restoring what the index held before
+     * them, and returns the scripthashes whose status changed.
+     *
+     * The blocks themselves are read again by the caller after this: the new
+     * chain's blocks are applied from [height] + 1, so a transaction that is
+     * re-mined at a different height gets its history and its height from the new
+     * block rather than from a remembered one.
+     *
+     * A rollback the undo log does not reach leaves the tip's hash empty, which is
+     * the signal that a scan has to rebuild the index instead.
+     */
+    fun rollbackTo(height: Long): Set<String> = synchronized(lock) {
+        val changed = LinkedHashSet<String>()
+        if (height >= tipHeight) return changed
+        // Anything confirmed above the new tip is not part of the chain this index
+        // now follows, whatever block put it there.
+        val above = confirmed.values.filter { it.height > height }
+        for (utxo in above) {
+            confirmed.remove(utxo.outpoint)
+            changed.add(utxo.scripthash)
+        }
+        var restoredHeight = tipHeight
+        var restoredHash = tipHash
+        while (undo.isNotEmpty() && undo.last().height > height) {
+            val record = undo.removeLast()
+            // The coins the block spent are unspent again on the chain it left.
+            for (utxo in record.removedUtxos) {
+                if (utxo.height > height) continue
+                confirmed[utxo.outpoint] = utxo
+                changed.add(utxo.scripthash)
+            }
+            // A transaction the block mined is back in the mempool: it was in the
+            // set the index was holding before that block arrived.
+            for (entry in record.droppedMempool) {
+                mempool[entry.txid] = entry
+                changed.addAll(entry.scripthashes)
+            }
+            restoredHeight = record.previousTipHeight
+            restoredHash = record.previousTipHash
+        }
+        // History, transaction heights and spends recorded above the fork belong
+        // to blocks that are no longer on the chain.
+        val staleHistory = ArrayList<Pair<String, String>>()
+        for ((scripthash, entries) in history) {
+            for ((txid, entryHeight) in entries) {
+                if (entryHeight > height) staleHistory.add(scripthash to txid)
+            }
+        }
+        for ((scripthash, txid) in staleHistory) {
+            val entries = history[scripthash] ?: continue
+            if (entries.remove(txid) != null) changed.add(scripthash)
+            if (entries.isEmpty()) history.remove(scripthash)
+        }
+        txHeights.entries.removeAll { it.value > height }
+        confirmedSpends.entries.removeAll { it.value.height > height }
+        rebuildMempoolSpendsLocked()
+        if (restoredHeight > height) {
+            // The log did not reach the fork: say so with an empty hash instead of
+            // pretending the tip is a block this index can still describe.
+            restoredHeight = height
+            restoredHash = ""
+        }
+        if (restoredHeight < anchorHeight) {
+            // The base the anchor describes has been rolled back past.
+            anchorHeight = 0L
+            anchorHash = ""
+        }
+        tipHeight = restoredHeight
+        tipHash = restoredHash
+        return changed
+    }
 
     // --- Readers -----------------------------------------------------------
 
@@ -611,8 +771,14 @@ class ElectrumIndex {
         // Spends are not part of the saved copy: a replayed index knows which
         // coins it holds, not which transaction took the ones it no longer has.
         confirmedSpends.clear()
+        // Spends and blocks are not part of the saved copy either: a replayed
+        // index knows which coins it holds and what history made them, not which
+        // transaction took the ones it no longer has, nor the steps that built it.
+        undo.clear()
         tipHeight = json.optLong("tipHeight", 0L)
         tipHash = json.optString("tipHash", "")
+        anchorHeight = if (tipHeight > 0L && tipHash.isNotEmpty()) tipHeight else 0L
+        anchorHash = if (tipHeight > 0L) tipHash else ""
         scanHeight = json.optLong("scanHeight", 0L)
         scanFinishedAt = json.optLong("scanFinishedAt", 0L)
         true
@@ -641,6 +807,18 @@ class ElectrumIndex {
     }
 
     // --- Helpers -----------------------------------------------------------
+
+    private companion object {
+        /**
+         * How many applied blocks the undo log keeps.
+         *
+         * A mainnet reorganisation is one or two blocks, and the deepest one this
+         * app has to survive is a few: 144 blocks (about a day) is far past any
+         * reorg a phone will see, and it costs one small record per block. A fork
+         * deeper than this is answered with a scan instead.
+         */
+        const val MAX_UNDO_BLOCKS = 144
+    }
 
     private fun entryHistory(scripthash: String, txid: String, height: Long) {
         history.getOrPut(scripthash) { HashMap() }[txid] = height

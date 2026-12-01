@@ -118,6 +118,18 @@ class EsploraResponse(
  * below is refused rather than buffered, so a socket cannot be used to make the
  * app allocate an arbitrary amount of memory. The body cap covers a transaction
  * in hex comfortably (the largest a block can carry is under 2 MB of hex).
+ *
+ * **Framing is decided by `Content-Length` alone** (versionCode 29). A request
+ * that carries `Transfer-Encoding` is refused with 501, because a body whose end
+ * is marked in the body itself is a second, contradictory length, and answering
+ * one is how a request smuggles a second request past a proxy in front of this
+ * server. Two `Content-Length` headers, or a value that is not a non-negative
+ * decimal, are refused with 400 for the same reason: the older read joined
+ * repeated headers with `", "` and looked the result up with
+ * `toIntOrNull() ?: 0`, so a duplicate length became a body of zero bytes and
+ * the bytes that followed it were read as the next request. The request line's
+ * `HTTP/1.x` is checked too - this parser is HTTP/1.1's wire format and nothing
+ * else.
  */
 internal object EsploraHttp {
 
@@ -142,9 +154,16 @@ internal object EsploraHttp {
         val method = parts[0].uppercase()
         val target = parts[1]
         if (method.any { it !in 'A'..'Z' }) throw EsploraFailure.badRequest("The request method is not a token.")
+        // HTTP/1.0 or 1.1 only: the version decides how the body's end and the
+        // connection's lifetime are framed, and this parser knows one wire format.
+        val version = parts.getOrNull(2)
+        if (version != null && !version.startsWith("HTTP/1.")) {
+            throw EsploraFailure.badRequest("This server speaks HTTP/1.x only.")
+        }
 
         val headers = HashMap<String, String>()
         var count = 0
+        var contentLength: String? = null
         while (true) {
             val line = readLine(input) ?: throw EsploraFailure.badRequest("The request ended inside its headers.")
             if (line.isEmpty()) break
@@ -154,13 +173,36 @@ internal object EsploraHttp {
             if (separator <= 0) throw EsploraFailure.badRequest("A request header has no name.")
             val name = line.substring(0, separator).trim().lowercase()
             val value = line.substring(separator + 1).trim()
+            when (name) {
+                // A chunked body ends on a marker this parser does not read, and
+                // a request that carries two lengths is the classic smuggling
+                // frame: both are refused instead of guessed at.
+                "transfer-encoding" ->
+                    throw EsploraFailure(501, "Transfer-Encoding is not served: send a body with Content-Length.")
+                "content-length" -> {
+                    if (contentLength != null) {
+                        throw EsploraFailure.badRequest("The request carries more than one Content-Length.")
+                    }
+                    contentLength = value
+                    // Kept verbatim in `headers` as well, so a router that reads
+                    // it sees the one value that was accepted.
+                    headers[name] = value
+                    continue
+                }
+            }
             // Repeated headers are joined, which is what the few that may repeat
             // (Connection, Accept) mean together.
             headers[name] = headers[name]?.let { "$it, $value" } ?: value
         }
 
-        val length = headers["content-length"]?.toIntOrNull() ?: 0
-        if (length < 0) throw EsploraFailure.badRequest("Content-Length is not a number.")
+        val length = when {
+            contentLength == null -> 0
+            contentLength.all { it in '0'..'9' } && contentLength.isNotEmpty() -> {
+                contentLength.toIntOrNull()
+                    ?: throw EsploraFailure(413, "The request body is larger than this server accepts.")
+            }
+            else -> throw EsploraFailure.badRequest("Content-Length is not a number.")
+        }
         if (length > MAX_BODY) throw EsploraFailure(413, "The request body is larger than this server accepts.")
         val body = if (length == 0) ByteArray(0) else readBody(input, length)
 
@@ -263,6 +305,7 @@ internal object EsploraHttp {
         405 -> "Method Not Allowed"
         413 -> "Payload Too Large"
         500 -> "Internal Server Error"
+        501 -> "Not Implemented"
         503 -> "Service Unavailable"
         else -> if (status in 200..299) "OK" else "Error"
     }

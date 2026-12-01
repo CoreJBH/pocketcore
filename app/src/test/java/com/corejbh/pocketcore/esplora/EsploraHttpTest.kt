@@ -122,4 +122,64 @@ class EsploraHttpTest {
         assertEquals("/b", EsploraHttp.read(stream)!!.path)
         assertNull(EsploraHttp.read(stream))
     }
+
+    // --- The framing cannot be smuggled through (versionCode 29) -------------
+
+    @Test
+    fun `a chunked body is refused instead of framed as an empty one`() {
+        // A body whose end is marked in the body is a second, contradictory
+        // length: answering one is how a request smuggles another past a proxy in
+        // front of this server.
+        val failure = failureOf(
+            "POST /tx HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n" +
+                "5\r\nhello\r\n0\r\n\r\n"
+        )
+        assertEquals(501, failure.status)
+        assertTrue(failure.message!!.contains("Transfer-Encoding"))
+    }
+
+    @Test
+    fun `two content lengths are refused instead of read as zero`() {
+        // The old read joined the two values into "5, 5", failed to parse it as
+        // a number and took 0 - so the five bytes that followed were read as the
+        // next request on the connection.
+        val failure = failureOf(
+            "POST /tx HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\nhello"
+        )
+        assertEquals(400, failure.status)
+    }
+
+    @Test
+    fun `a content length that is not a plain number is refused`() {
+        assertEquals(
+            400,
+            failureOf("POST /tx HTTP/1.1\r\nHost: x\r\nContent-Length: 5, 5\r\n\r\nhello").status
+        )
+        assertEquals(
+            400,
+            failureOf("POST /tx HTTP/1.1\r\nHost: x\r\nContent-Length: -1\r\n\r\n").status
+        )
+        assertEquals(
+            400,
+            failureOf("POST /tx HTTP/1.1\r\nHost: x\r\nContent-Length: five\r\n\r\n").status
+        )
+    }
+
+    @Test
+    fun `an http version this parser does not speak is refused`() {
+        assertEquals(400, failureOf("GET / HTTP/2.0\r\nHost: x\r\n\r\n").status)
+        assertEquals(400, failureOf("GET / HTTP/0.9\r\nHost: x\r\n\r\n").status)
+        // Both versions of HTTP/1 are this wire format and are accepted.
+        assertEquals("/", read("GET / HTTP/1.0\r\nHost: x\r\n\r\n")!!.path)
+    }
+
+    @Test
+    fun `a content length is read once and kept for the router`() {
+        val body = "0200000001abc"
+        val request = read(
+            "POST /tx HTTP/1.1\r\nHost: x\r\nContent-Length: ${body.length}\r\n\r\n$body"
+        )!!
+        assertEquals(body.length.toString(), request.header("content-length"))
+        assertEquals(body, request.bodyText())
+    }
 }

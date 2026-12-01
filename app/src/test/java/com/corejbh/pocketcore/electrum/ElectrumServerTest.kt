@@ -259,4 +259,78 @@ class ElectrumServerTest {
         assertEquals(0L, result.getLong("confirmed"))
         assertEquals(0L, result.getLong("unconfirmed"))
     }
+
+    // --- What a stranger can do with the port (versionCode 29) --------------
+
+    @Test
+    fun `a non-loopback bind is refused`() {
+        val refused = ElectrumServer(ElectrumProtocol(backend))
+        val failure = try {
+            refused.start(host = "0.0.0.0")
+            null
+        } catch (error: java.io.IOException) {
+            error
+        } finally {
+            refused.stop()
+        }
+        assertTrue(failure != null)
+        assertTrue(failure!!.message!!.contains("loopback"))
+    }
+
+    @Test
+    fun `the connection ceiling is a boundary, not a suggestion`() {
+        // The thread each connection owns is what the ceiling protects. The
+        // boundary is stated here so a change to the rule has to say so.
+        assertTrue(connectionsAllowed(ElectrumServer.MAX_CONNECTIONS - 1))
+        assertTrue(!connectionsAllowed(ElectrumServer.MAX_CONNECTIONS))
+    }
+
+    @Test
+    fun `the subscription ceiling is a boundary too`() {
+        assertTrue(subscriptionsAllowed(ElectrumServer.MAX_SUBSCRIPTIONS - 1))
+        assertTrue(!subscriptionsAllowed(ElectrumServer.MAX_SUBSCRIPTIONS))
+    }
+
+    @Test
+    fun `a line past the cap is answered and the connection ends`() {
+        val port = freePort()
+        server = ElectrumServer(ElectrumProtocol(backend))
+        server!!.start(preferredPort = port)
+        connect(port)
+        // The write can fail at the tail once the server has stopped reading and
+        // closed: what this test is about is the answer, not the send.
+        runCatching {
+            send("{\"id\":1,\"method\":\"server.ping\",\"params\":[\"" + "a".repeat(ElectrumServer.MAX_LINE_CHARS) + "\"]}")
+        }
+        // The answer says why, and the socket ends after it: the framing is lost
+        // once a line is cut, so there is no next request to read.
+        val reply = readLine()
+        assertEquals(ElectrumError.INVALID_REQUEST, reply.getJSONObject("error").getInt("code"))
+        assertEquals(-1, client!!.getInputStream().read())
+    }
+
+    @Test
+    fun `a reorganisation at the same height still reaches a subscribed wallet`() {
+        val port = freePort()
+        var tip = ElectrumTip(5, "11".repeat(80))
+        val movingBackend = object : ElectrumBackend by backend {
+            override suspend fun tip(): ElectrumTip = tip
+        }
+        server = ElectrumServer(ElectrumProtocol(movingBackend))
+        server!!.start(preferredPort = port)
+        connect(port)
+        send("""{"id":9,"method":"blockchain.headers.subscribe","params":[]}""")
+        assertEquals(5L, readLine().getJSONObject("result").getLong("height"))
+
+        // A different block at the same height is a new header, and a wallet that
+        // is never told keeps validating against the one that was reorged out.
+        tip = ElectrumTip(5, "22".repeat(80))
+        server!!.notifyHeaders()
+        val notification = readLine()
+        assertEquals("blockchain.headers.subscribe", notification.getString("method"))
+        val params = notification.getJSONArray("params")
+        assertEquals(1, params.length())
+        assertEquals(5L, params.getJSONObject(0).getLong("height"))
+        assertEquals("22".repeat(80), params.getJSONObject(0).getString("hex"))
+    }
 }

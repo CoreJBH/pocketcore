@@ -194,6 +194,8 @@ data class TxSummary(
                 // unknown, so there is no fee to show rather than a wrong one.
                 null
             }
+            val confirmations = json.optLong("confirmations")
+            val blockHash = json.optStringOrNull("blockhash")
             return TxSummary(
                 txid = json.optString("txid"),
                 version = json.optLong("version"),
@@ -201,10 +203,16 @@ data class TxSummary(
                 vsize = json.optLong("vsize", json.optLong("size")),
                 weight = json.optLong("weight"),
                 locktime = json.optLong("locktime"),
-                confirmations = json.optLong("confirmations"),
-                blockHash = json.optStringOrNull("blockhash"),
+                confirmations = confirmations,
+                blockHash = blockHash,
                 blockTime = json.optLongOrNull("blocktime") ?: json.optLongOrNull("time"),
-                inMempool = !json.has("blockhash") && !json.has("confirmations"),
+                // "No block hash" and "zero confirmations" both mean the node is
+                // not calling this transaction confirmed. The old test asked only
+                // whether both keys were *absent*, so a reply that carried
+                // `"blockhash": null` or `"confirmations": 0` was labelled a
+                // confirmed transaction with no block - and the screen showed it
+                // as a mined one (versionCode 29).
+                inMempool = blockHash == null || confirmations <= 0L,
                 inputs = inputs,
                 outputs = outputs,
                 totalOutSats = totalOutSats,
@@ -230,10 +238,22 @@ data class ScannedUtxo(
     val txid: String,
     val vout: Int,
     val scriptHex: String?,
-    val amount: Double,
+    /** The output's value in satoshis: the arithmetic the balance is made of. */
+    val amountSats: Long,
     val height: Long,
     val descriptor: String?
 ) {
+    /**
+     * The same amount in BTC, for the display helpers.
+     *
+     * The value itself is never kept as a `Double`: `scantxoutset` reports a
+     * decimal text, it is parsed once into satoshis ([BtcAmount]), and the total
+     * the card shows is a sum of those integers. Summing the doubles instead left
+     * a balance that could differ from the wallet's own by a satoshi or two
+     * (versionCode 29).
+     */
+    val amount: Double get() = BtcAmount.toBtc(amountSats)
+
     /**
      * `scantxoutset` reports the script as hex, so the address is rendered here
      * for the network the node runs on.
@@ -263,13 +283,13 @@ data class ScannedUtxo(
                             txid = item.optString("txid"),
                             vout = item.optInt("vout"),
                             scriptHex = hex,
-                            amount = item.optDouble("amount", 0.0),
+                            amountSats = BtcAmount.fromJson(item, "amount") ?: 0L,
                             height = item.optLong("height"),
                             descriptor = item.optStringOrNull("desc")
                         )
                     )
                 }
-            }.sortedByDescending { it.amount }
+            }.sortedByDescending { it.amountSats }
         }
     }
 }
@@ -280,18 +300,90 @@ data class ScanResult(
     val txouts: Long,
     val height: Long,
     val bestBlock: String,
-    val totalAmount: Double,
+    /** Total of the unspent outputs, in satoshis; the card's figure is derived from it. */
+    val totalAmountSats: Long,
     val utxos: List<ScannedUtxo>
 ) {
+    /** The same total in BTC, for the display helpers. */
+    val totalAmount: Double get() = BtcAmount.toBtc(totalAmountSats)
+
     companion object {
-        fun from(json: JSONObject): ScanResult = ScanResult(
-            success = json.optBoolean("success", true),
-            txouts = json.optLong("txouts"),
-            height = json.optLong("height"),
-            bestBlock = json.optString("bestblock"),
-            totalAmount = json.optDouble("total_amount", json.optDouble("total_unspent_amount", 0.0)),
-            utxos = ScannedUtxo.list(json.optJSONArray("unspents"))
-        )
+        fun from(json: JSONObject): ScanResult {
+            val utxos = ScannedUtxo.list(json.optJSONArray("unspents"))
+            // Core reports `total_amount` as a decimal; when it is missing, the
+            // sum of the outputs it did report is the same figure counted here, in
+            // satoshis rather than in a sum of doubles.
+            val total = BtcAmount.fromJson(json, "total_amount")
+                ?: BtcAmount.fromJson(json, "total_unspent_amount")
+                ?: utxos.sumOf { it.amountSats }
+            return ScanResult(
+                success = json.optBoolean("success", true),
+                txouts = json.optLong("txouts"),
+                height = json.optLong("height"),
+                bestBlock = json.optString("bestblock"),
+                totalAmountSats = total,
+                utxos = utxos
+            )
+        }
+    }
+}
+
+/**
+ * What the broadcast card shows before anything is sent.
+ *
+ * BROADCAST used to call `sendrawtransaction` on the press: a pasted raw
+ * transaction is exactly the kind of thing a user cannot read by eye, and a
+ * wrong one sends real coins to an address nobody checked. The node is therefore
+ * asked to decode the transaction and to validate it against the mempool first,
+ * and this object is the whole of what the confirmation dialog shows - the
+ * outputs with their addresses and amounts, the total, the fee and the virtual
+ * size - built from the node's own answers (versionCode 29).
+ *
+ * It is pure data with a pure [from]: both the dialog's contents and the decision
+ * not to offer a transaction the node has already refused are unit tested without
+ * a daemon.
+ */
+data class BroadcastReview(
+    /** The normalized hex that will be sent if the user confirms. */
+    val hex: String,
+    val txid: String,
+    val outputs: List<TxOutput>,
+    val totalOutSats: Long,
+    /** Null when the node did not report a fee for this transaction. */
+    val feeSats: Long?,
+    val vsize: Long,
+    /** True when the node would accept this transaction into its mempool. */
+    val accepted: Boolean,
+    /** The node's own reason when [accepted] is false. */
+    val rejectReason: String?
+) {
+    companion object {
+        /**
+         * Builds the review from `decoderawtransaction` and `testmempoolaccept`.
+         *
+         * The outputs and their total come from the decoded transaction ([TxSummary]);
+         * the fee and the size come from the mempool test, because a decoded raw
+         * transaction does not carry the outputs it spends and so has no fee of its
+         * own. A node that answered neither leaves the transaction without a
+         * review rather than with an invented one.
+         */
+        fun from(hex: String, decoded: JSONObject, accept: JSONObject): BroadcastReview {
+            val summary = TxSummary.from(decoded)
+            val vsize = accept.optLong("vsize", summary.vsize)
+            val feeSats = accept.optJSONObject("fees")?.let { BtcAmount.fromJson(it, "base") }
+            val allowed = accept.optBoolean("allowed", false)
+            val reason = accept.optStringOrNull("reject-reason")
+            return BroadcastReview(
+                hex = hex,
+                txid = accept.optStringOrNull("txid") ?: summary.txid,
+                outputs = summary.outputs,
+                totalOutSats = summary.totalOutSats,
+                feeSats = feeSats,
+                vsize = vsize,
+                accepted = allowed && reason == null,
+                rejectReason = reason
+            )
+        }
     }
 }
 

@@ -50,6 +50,45 @@ internal fun rawTransactionParams(txid: String, blockHash: String?): List<Any?> 
     }
 
 /**
+ * Upper bound on one RPC reply, in bytes.
+ *
+ * The largest honest reply this client asks for is a block as hex: 4 MB of block
+ * is 8 MB of hex, plus the JSON around it. Sixteen megabytes covers that with
+ * room to spare and still keeps a reply from filling the heap: the reader used
+ * to read whatever the socket held, and a process on the port that answered
+ * with an endless body was an OutOfMemoryError in an app already running a node
+ * (versionCode 29).
+ */
+internal const val MAX_RPC_REPLY_BYTES = 16 * 1024 * 1024
+
+/**
+ * Reads one reply into text, refusing to hold more than [MAX_RPC_REPLY_BYTES].
+ *
+ * Throws [RpcException] with [RpcCode.TRANSPORT] when the cap is passed, which a
+ * caller treats like any other broken exchange: the request failed, and the
+ * caller's next poll asks again.
+ */
+internal fun readBoundedReply(stream: java.io.InputStream?): String {
+    if (stream == null) return ""
+    val out = java.io.ByteArrayOutputStream(32 * 1024)
+    val buffer = ByteArray(16 * 1024)
+    stream.use { input ->
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (out.size() + read > MAX_RPC_REPLY_BYTES) {
+                throw RpcException(
+                    RpcCode.TRANSPORT,
+                    "The node's reply is larger than ${MAX_RPC_REPLY_BYTES / (1024 * 1024)} MB."
+                )
+            }
+            out.write(buffer, 0, read)
+        }
+    }
+    return String(out.toByteArray(), StandardCharsets.UTF_8)
+}
+
+/**
  * Minimal blocking JSON-RPC client for the local daemon.
  *
  * Only loopback HTTP is used; the app's network security config permits
@@ -85,6 +124,11 @@ class RpcClient(
             connectTimeout = 4_000
             readTimeout = timeoutMs
             doOutput = true
+            // A loopback daemon answers this request itself: it never redirects,
+            // and a reply that said it did would be a reason to stop, not to
+            // follow it to another host with the credentials attached.
+            instanceFollowRedirects = false
+            useCaches = false
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Authorization", auth)
         }
@@ -93,7 +137,7 @@ class RpcClient(
             connection.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val text = readBoundedReply(stream)
             val envelope = if (text.isBlank()) {
                 JSONObject()
             } else {
@@ -237,6 +281,29 @@ class RpcClient(
 
     suspend fun sendRawTransaction(hex: String): String =
         call("sendrawtransaction", listOf(hex), timeoutMs = 30_000).asString()
+
+    /**
+     * The node's own reading of a raw transaction, before it is sent.
+     *
+     * `decoderawtransaction` names every output's address and value without
+     * needing the transaction to exist anywhere: it is what the broadcast card
+     * shows the user before BROADCAST sends anything (versionCode 29).
+     */
+    suspend fun decodeRawTransaction(hex: String): JSONObject =
+        call("decoderawtransaction", listOf(hex), timeoutMs = 20_000).asObject()
+
+    /**
+     * Whether the node would accept a transaction into its mempool.
+     *
+     * `testmempoolaccept` returns one object per input: `allowed`, the `txid`, the
+     * `vsize` and the `fees.base` the transaction would pay, or the
+     * `reject-reason` it would be refused with. Nothing is relayed and the
+     * mempool is not changed - the transaction is only validated.
+     */
+    suspend fun testMempoolAccept(hex: String): JSONObject {
+        val array = call("testmempoolaccept", listOf(JSONArray().put(hex)), timeoutMs = 30_000) as? JSONArray
+        return array?.optJSONObject(0) ?: JSONObject()
+    }
 
     // --- Electrum server ---------------------------------------------------
 

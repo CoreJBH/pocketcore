@@ -36,6 +36,13 @@ import java.util.concurrent.atomic.AtomicLong
  * client closes them or idles past [IDLE_TIMEOUT_MS]. [stop] closes the listening
  * socket and every client socket, so the port is free for the next start - the
  * same rule the Electrum listener follows.
+ *
+ * **What a stranger cannot do with the port** (versionCode 29). Loopback only,
+ * and [start] refuses any other address itself instead of trusting its caller.
+ * Past [MAX_CONNECTIONS] open sockets the accept is closed immediately, so the
+ * thread each connection owns is bounded by a constant; the idle timeout keeps a
+ * silent socket from holding its thread, and the request caps in
+ * [EsploraHttp] keep a line or a body from growing without a limit.
  */
 class EsploraServer(
     private val router: EsploraRouter,
@@ -73,6 +80,13 @@ class EsploraServer(
     @Throws(IOException::class)
     fun start(host: String = LOOPBACK, preferredPort: Int = DEFAULT_PORT, attempts: Int = PORT_ATTEMPTS): Int {
         if (running.get()) return port
+        // The wallet API is a loopback service. A bind on 0.0.0.0 would publish
+        // every balance the index holds to the network the phone is on, so the
+        // address is checked here rather than left to the caller's argument.
+        val address = InetAddress.getByName(host)
+        if (!address.isLoopbackAddress) {
+            throw IOException("The Esplora server only binds a loopback address, not $host.")
+        }
         var lastError: IOException? = null
         var chosen = 0
         for (offset in 0 until attempts) {
@@ -80,7 +94,7 @@ class EsploraServer(
             val socket = ServerSocket()
             try {
                 socket.reuseAddress = true
-                socket.bind(InetSocketAddress(InetAddress.getByName(host), candidate))
+                socket.bind(InetSocketAddress(address, candidate))
                 serverSocket = socket
                 chosen = candidate
                 break
@@ -134,6 +148,13 @@ class EsploraServer(
                 // A closed server socket is how stop() ends this loop.
                 if (running.get()) Log.w(TAG, "Esplora accept failed: ${error.message}")
                 break
+            }
+            // A connection past the ceiling is closed instead of served: the
+            // thread it would own is the resource being protected.
+            if (!connectionsAllowed(connections.size)) {
+                Log.w(TAG, "Esplora connection refused: $MAX_CONNECTIONS already open")
+                runCatching { socket.close() }
+                continue
             }
             val connection = Connection(socket)
             connections.add(connection)
@@ -262,7 +283,20 @@ class EsploraServer(
         /** How many ports above the default are tried before a start fails. */
         const val PORT_ATTEMPTS = 11
 
+        /**
+         * Sockets served at once.
+         *
+         * Each one owns a thread, so this is the ceiling on this server's
+         * threads. An HTTP wallet opens a handful of connections at most; 32
+         * leaves room for a burst of reconnects while `stop()` is closing the
+         * sockets of a previous session.
+         */
+        const val MAX_CONNECTIONS = 32
+
         /** How long a kept-alive connection may sit idle before it is closed. */
         private const val IDLE_TIMEOUT_MS = 30_000
     }
 }
+
+/** Whether one more HTTP connection may be served (see [EsploraServer.MAX_CONNECTIONS]). */
+internal fun connectionsAllowed(current: Int): Boolean = current < EsploraServer.MAX_CONNECTIONS

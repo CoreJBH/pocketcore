@@ -35,6 +35,9 @@ class NodeService : Service() {
     private var receiverRegistered = false
     private var connectivityManager: ConnectivityManager? = null
 
+    /** True once [startForeground] has put this service in the foreground. */
+    private var foregroundStarted = false
+
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             NodeController.onEnvironmentChanged()
@@ -74,6 +77,7 @@ class NodeService : Service() {
         createChannel()
         val state = NodeController.state.value
         startForeground(NOTIFICATION_ID, buildNotification(state))
+        foregroundStarted = true
         syncWakeLock(state.status)
         registerReceivers()
         observeState()
@@ -133,16 +137,35 @@ class NodeService : Service() {
      * later state drew a different card - so nothing was ever posted again, and a
      * running node looked like it had no notification at all (versionCode 25).
      *
-     * `startForeground` rather than `notify`: it posts the card and holds this
-     * service in the foreground, which is the fact the card exists to show, and it
-     * is the call that brings a dismissed notification back.
+     * The first post of this service is `startForeground`, which is what puts the
+     * process in the foreground; the ones after it are `notify` (versionCode 29).
+     * Every state change re-posting through `startForeground` was a second binding
+     * of the notification's foreground record every second, for a card that had
+     * only changed a number. `notify` posts the new card - and posts it again when
+     * it is missing, which is what brings a dismissed card back. If the card is
+     * not in the shade the foreground post is repeated instead, so the guarantee
+     * versionCode 25 added is kept.
      */
     private fun updateNotification(state: NodeUiState) {
-        runCatching { startForeground(NOTIFICATION_ID, buildNotification(state)) }
-            .onFailure { error ->
-                Log.w(TAG, "The node card could not be posted: ${error.message}")
+        val card = buildNotification(state)
+        runCatching {
+            if (!foregroundStarted || !cardInShade()) {
+                startForeground(NOTIFICATION_ID, card)
+                foregroundStarted = true
+            } else {
+                getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, card)
             }
+        }.onFailure { error ->
+            Log.w(TAG, "The node card could not be posted: ${error.message}")
+        }
     }
+
+    /** True when this service's card is currently in the notification shade. */
+    private fun cardInShade(): Boolean = runCatching {
+        getSystemService(NotificationManager::class.java)
+            ?.activeNotifications
+            ?.any { it.id == NOTIFICATION_ID } == true
+    }.getOrDefault(false)
 
     private fun buildNotification(state: NodeUiState): Notification {
         val content = NotificationCard.of(state)

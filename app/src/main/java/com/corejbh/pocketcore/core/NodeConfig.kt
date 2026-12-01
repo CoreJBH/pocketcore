@@ -34,8 +34,20 @@ object NodeConfig {
         NodePaths.confFile(context).writeText(content(settings, rpcPort, p2pPort))
     }
 
-    /** The file's text. Pure, so what the daemon reads is unit tested. */
+    /**
+     * The file's text. Pure, so what the daemon reads is unit tested.
+     *
+     * The RPC pair is a precondition, not a value to write as it stands: an
+     * empty user or password would produce `rpcauth=:<salt>$<hash>`, which Core
+     * cannot check a client against, and - worse - the app would then start a
+     * daemon it has no usable credential for and spend the next seconds calling
+     * a server that answers 401. A start that reaches here without a pair fails
+     * in the caller instead (versionCode 29).
+     */
     fun content(settings: NodeSettingsState, rpcPort: Int, p2pPort: Int): String {
+        require(settings.rpcUser.isNotBlank() && settings.rpcPassword.isNotBlank()) {
+            "The RPC user and password are empty, so no rpcauth line can be written."
+        }
         val network = settings.network
         val profile = settings.syncProfile
         return buildString {
@@ -118,9 +130,42 @@ object NodeConfig {
         }.getOrNull()
     }
 
+    /**
+     * Where an imported snapshot is copied, inside the app's snapshot directory.
+     *
+     * The name comes from the document the user picked, so it is reduced to a
+     * plain file name first: a path separator and every character that is not a
+     * letter, digit, dot, underscore or hyphen become `_`. A name that begins
+     * with a dot is then made visible (a leading dot names a hidden file, and
+     * `..` is a directory), and the result is required to resolve inside the
+     * snapshot directory - the canonical check is what makes the guarantee hold
+     * even if something later changes how the name is built (versionCode 29).
+     */
     fun snapshotTarget(context: Context, displayName: String): File {
-        val safe = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "snapshot.dat" }
-        val name = if (safe.endsWith(".dat")) safe else "$safe.dat"
-        return File(NodePaths.snapshotDir(context), name)
+        val name = snapshotFileName(displayName)
+        val dir = NodePaths.snapshotDir(context).canonicalFile
+        val target = File(dir, name).canonicalFile
+        require(target.parentFile == dir) {
+            "A snapshot has to be stored inside ${dir.name}, not at $name."
+        }
+        return target
+    }
+
+    /**
+     * The plain file name an imported snapshot gets, from the document's name.
+     *
+     * Pure, so the rule is unit tested without a data directory: no directory
+     * part survives, nothing outside `A-Z a-z 0-9 . _ -` does, a leading dot is
+     * dropped (`..` names a directory and `.foo` hides the file), and the name
+     * ends in `.dat` because that is what `loadtxoutset` is pointed at.
+     */
+    internal fun snapshotFileName(displayName: String): String {
+        val base = displayName
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trimStart('.')
+            .takeIf { it.isNotBlank() } ?: "snapshot"
+        return if (base.endsWith(".dat")) base else "$base.dat"
     }
 }

@@ -25,6 +25,9 @@ data class ExplorerState(
     val txNote: String? = null,
     val broadcastInput: String = "",
     val broadcastBusy: Boolean = false,
+    /** Set while the confirmation dialog is open; null when nothing awaits a yes. */
+    val broadcastReview: BroadcastReview? = null,
+    val broadcastReviewBusy: Boolean = false,
     val broadcastTxid: String? = null,
     val broadcastError: String? = null,
     val broadcastNote: String? = null
@@ -58,7 +61,16 @@ object ExplorerController {
     }
 
     fun setBroadcastInput(text: String) {
-        _state.update { it.copy(broadcastInput = text, broadcastError = null, broadcastTxid = null) }
+        _state.update {
+            it.copy(
+                broadcastInput = text,
+                broadcastError = null,
+                broadcastTxid = null,
+                // A different transaction needs a different confirmation: the
+                // dialog belongs to the hex it described.
+                broadcastReview = null
+            )
+        }
     }
 
     fun clearBlock() {
@@ -81,8 +93,9 @@ object ExplorerController {
 
     fun lookupBlock(query: String = _state.value.blockQuery) {
         val text = query.trim()
-        if (text.isEmpty()) {
-            _state.update { it.copy(blockError = "Enter a block height or a block hash.", block = null) }
+        val parsed = blockQueryOf(text)
+        if (parsed is BlockQuery.Invalid) {
+            _state.update { it.copy(blockError = parsed.reason, block = null) }
             return
         }
         val client = NodeController.client()
@@ -94,23 +107,10 @@ object ExplorerController {
         blockJob = scope.launch {
             _state.update { it.copy(blockBusy = true, blockError = null, blockNote = null, blockQuery = text) }
             try {
-                val hash = when {
-                    text.all(Char::isDigit) -> {
-                        val height = text.toLongOrNull()
-                            ?: throw RpcException(0, "That height is too large.")
-                        client.blockHash(height)
-                    }
-                    else -> {
-                        val candidate = text.lowercase()
-                        if (candidate.length != 64 || !RawTransaction.isHex(candidate)) {
-                            throw RpcException(
-                                0,
-                                "A block hash is 64 hexadecimal characters. Enter a height (for example 976721) " +
-                                    "or a full hash."
-                            )
-                        }
-                        candidate
-                    }
+                val hash = when (parsed) {
+                    is BlockQuery.Hash -> parsed.hash
+                    is BlockQuery.Height -> client.blockHash(parsed.height)
+                    is BlockQuery.Invalid -> throw RpcException(0, parsed.reason)
                 }
                 val block = try {
                     BlockInfo.fromBlock(client.block(hash))
@@ -169,6 +169,20 @@ object ExplorerController {
             }
             return
         }
+        // When the lookup is pinned to a block, that block's hash is held to the
+        // same rule: the value goes into an RPC as the block to look in, and a
+        // truncated hash would be a lookup that fails with a message about the
+        // node rather than about the input (versionCode 29).
+        val pinned = blockHash?.trim()?.takeIf { it.isNotEmpty() }
+        if (pinned != null && (pinned.length != 64 || !RawTransaction.isHex(pinned))) {
+            _state.update {
+                it.copy(
+                    tx = null,
+                    txError = "A block hash is 64 hexadecimal characters (${pinned.length} entered)."
+                )
+            }
+            return
+        }
         val client = NodeController.client()
         if (client == null) {
             _state.update { it.copy(txError = "Start the node before looking up transactions.", tx = null) }
@@ -178,7 +192,7 @@ object ExplorerController {
         txJob = scope.launch {
             _state.update { it.copy(txBusy = true, txError = null, txNote = null, txQuery = text) }
             try {
-                val json = client.rawTransaction(text, blockHash)
+                val json = client.rawTransaction(text, pinned?.lowercase())
                 val tx = TxSummary.from(json)
                 _state.update {
                     it.copy(
@@ -198,10 +212,20 @@ object ExplorerController {
         }
     }
 
+    /**
+     * Decodes the pasted transaction and asks the node whether it would accept
+     * it - and opens the confirmation instead of sending it.
+     *
+     * Nothing leaves the app on this call: BROADCAST now ends with a dialog that
+     * shows every output, the total, the fee and the virtual size, and
+     * [confirmBroadcast] is the only path to `sendrawtransaction`. That is the
+     * difference between the button the user pressed and the transaction that
+     * spends their coins (versionCode 29).
+     */
     fun broadcast(input: String = _state.value.broadcastInput) {
         val parsed = RawTransaction.parse(input)
         if (parsed is RawTransaction.Parsed.Invalid) {
-            _state.update { it.copy(broadcastError = parsed.reason, broadcastTxid = null) }
+            _state.update { it.copy(broadcastError = parsed.reason, broadcastTxid = null, broadcastReview = null) }
             return
         }
         val hex = (parsed as RawTransaction.Parsed.Valid).hex
@@ -215,14 +239,91 @@ object ExplorerController {
             _state.update {
                 it.copy(
                     broadcastBusy = true,
+                    broadcastReviewBusy = true,
                     broadcastError = null,
                     broadcastTxid = null,
                     broadcastNote = null,
+                    broadcastReview = null,
                     broadcastInput = hex
                 )
             }
             try {
-                val txid = client.sendRawTransaction(hex)
+                val decoded = client.decodeRawTransaction(hex)
+                val accept = client.testMempoolAccept(hex)
+                val review = BroadcastReview.from(hex, decoded, accept)
+                if (!review.accepted) {
+                    // The node has already said it will not take this transaction:
+                    // sending it would only return the same reason, so the reason
+                    // is the answer and no confirmation is offered.
+                    _state.update {
+                        it.copy(
+                            broadcastBusy = false,
+                            broadcastReviewBusy = false,
+                            broadcastReview = null,
+                            broadcastError = review.rejectReason ?: "This node would not accept the transaction."
+                        )
+                    }
+                    return@launch
+                }
+                _state.update {
+                    it.copy(
+                        broadcastBusy = false,
+                        broadcastReviewBusy = false,
+                        broadcastReview = review
+                    )
+                }
+            } catch (error: RpcException) {
+                _state.update {
+                    it.copy(
+                        broadcastBusy = false,
+                        broadcastReviewBusy = false,
+                        broadcastReview = null,
+                        broadcastError = error.message ?: "The node could not read this transaction."
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        broadcastBusy = false,
+                        broadcastReviewBusy = false,
+                        broadcastReview = null,
+                        broadcastError = error.message ?: "The transaction could not be checked."
+                    )
+                }
+            }
+        }
+    }
+
+    /** Closes the confirmation without sending anything. */
+    fun cancelBroadcastReview() {
+        _state.update { it.copy(broadcastReview = null) }
+    }
+
+    /** Sends the transaction the open confirmation describes. */
+    fun confirmBroadcast() {
+        val review = _state.value.broadcastReview ?: return
+        val client = NodeController.client()
+        if (client == null) {
+            _state.update {
+                it.copy(broadcastReview = null, broadcastError = "Start the node before broadcasting.")
+            }
+            return
+        }
+        broadcastJob?.cancel()
+        broadcastJob = scope.launch {
+            _state.update {
+                it.copy(
+                    broadcastReview = null,
+                    broadcastBusy = true,
+                    broadcastError = null,
+                    broadcastTxid = null,
+                    broadcastNote = null
+                )
+            }
+            try {
+                val txid = client.sendRawTransaction(review.hex)
                 _state.update {
                     it.copy(
                         broadcastBusy = false,
@@ -295,4 +396,40 @@ object ExplorerController {
 
     private fun formatNumber(value: Long): String =
         java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(value)
+}
+
+/** What the block field means. The tests ask this directly. */
+internal sealed class BlockQuery {
+    data class Height(val height: Long) : BlockQuery()
+    data class Hash(val hash: String) : BlockQuery()
+    data class Invalid(val reason: String) : BlockQuery()
+}
+
+/**
+ * Reads the block field: a height, a 64-character hash, or neither.
+ *
+ * The hash is tested first and on its own (versionCode 29). A 64-character
+ * string made only of hexadecimal digits is a block hash even when every one of
+ * them is a decimal digit, and the height test came first before this: such a
+ * hash was read as a height, failed to fit in a `Long`, and was answered "that
+ * height is too large" for input that was never a height.
+ */
+internal fun blockQueryOf(text: String): BlockQuery {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return BlockQuery.Invalid("Enter a block height or a block hash.")
+    if (trimmed.length == 64 && RawTransaction.isHex(trimmed)) {
+        return BlockQuery.Hash(trimmed.lowercase())
+    }
+    if (trimmed.all(Char::isDigit)) {
+        val height = trimmed.toLongOrNull()
+        return if (height == null) {
+            BlockQuery.Invalid("That height is too large.")
+        } else {
+            BlockQuery.Height(height)
+        }
+    }
+    return BlockQuery.Invalid(
+        "A block hash is 64 hexadecimal characters. Enter a height (for example 976721) " +
+            "or a full hash."
+    )
 }

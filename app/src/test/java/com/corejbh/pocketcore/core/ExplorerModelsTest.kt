@@ -209,6 +209,97 @@ class ExplorerModelsTest {
     }
 
     @Test
+    fun scannedAmountsAreSatoshisAndTheTotalIsTheirIntegerSum() {
+        // The decimal text Core sends is parsed once into satoshis and the total
+        // is a sum of those integers; the doubles the card shows are derived from
+        // that sum and never accumulated themselves (versionCode 29).
+        val scan = JSONObject(
+            """
+            {"success":true,"txouts":2,"height":102,"bestblock":"3999",
+             "total_amount":0.30000001,
+             "unspents":[
+               {"txid":"a1","vout":0,"amount":0.1,"height":60},
+               {"txid":"a2","vout":1,"amount":0.20000001,"height":61}]}
+            """.trimIndent()
+        )
+        val result = ScanResult.from(scan)
+        assertEquals(10_000_000L, result.utxos.first { it.txid == "a1" }.amountSats)
+        assertEquals(20_000_001L, result.utxos.first { it.txid == "a2" }.amountSats)
+        assertEquals(30_000_001L, result.totalAmountSats)
+    }
+
+    @Test
+    fun aScanWithoutATotalSumsItsOutputsInSatoshis() {
+        val scan = JSONObject(
+            """
+            {"success":true,"txouts":2,"height":102,
+             "unspents":[
+               {"txid":"a1","vout":0,"amount":0.1,"height":60},
+               {"txid":"a2","vout":1,"amount":0.2,"height":61}]}
+            """.trimIndent()
+        )
+        // 0.1 + 0.2 in doubles is 0.30000000000000004; in satoshis it is 0.3.
+        assertEquals(30_000_000L, ScanResult.from(scan).totalAmountSats)
+        assertEquals(0.3, ScanResult.from(scan).totalAmount, 1e-12)
+    }
+
+    @Test
+    fun aTransactionWithZeroConfirmationsIsUnconfirmed() {
+        // A reply that carries the keys but says `confirmations: 0` is not a
+        // confirmed transaction; the old test asked only whether both keys were
+        // absent (versionCode 29).
+        val confirmed = JSONObject(
+            """{"txid":"a1","vout":[],"vin":[],"confirmations":3,"blockhash":"bb"}"""
+        )
+        assertFalse(TxSummary.from(confirmed).inMempool)
+
+        val zero = JSONObject("""{"txid":"a1","vout":[],"vin":[],"confirmations":0}""")
+        assertTrue(TxSummary.from(zero).inMempool)
+
+        val nullBlock = JSONObject(
+            """{"txid":"a1","vout":[],"vin":[],"confirmations":0,"blockhash":null}"""
+        )
+        assertTrue(TxSummary.from(nullBlock).inMempool)
+    }
+
+    @Test
+    fun aBroadcastReviewShowsWhatTheNodeSaysItWouldSend() {
+        val decoded = JSONObject(
+            """
+            {"txid":"cc","version":2,"vsize":141,"weight":561,"locktime":0,
+             "vin":[{"txid":"aa","vout":0}],
+             "vout":[{"value":0.0004,"n":0,"scriptPubKey":{"address":"bcrt1qdest"}},
+                     {"value":0.00009,"n":1,"scriptPubKey":{"address":"bcrt1qchange"}}]}
+            """.trimIndent()
+        )
+        val accept = JSONObject(
+            """{"txid":"cc","allowed":true,"vsize":141,"fees":{"base":0.00001}}"""
+        )
+        val review = BroadcastReview.from("02000000", decoded, accept)
+        assertEquals("cc", review.txid)
+        assertEquals(2, review.outputs.size)
+        assertEquals("bcrt1qdest", review.outputs[0].address)
+        assertEquals(49_000L, review.totalOutSats)
+        assertEquals(1_000L, review.feeSats)
+        assertEquals(141L, review.vsize)
+        assertTrue(review.accepted)
+        assertNull(review.rejectReason)
+    }
+
+    @Test
+    fun aTransactionTheNodeWouldRefuseHasTheNodesReason() {
+        val decoded = JSONObject("""{"txid":"cc","vout":[],"vin":[]}""")
+        val accept = JSONObject(
+            """{"txid":"cc","allowed":false,"reject-reason":"insufficient fee"}"""
+        )
+        val review = BroadcastReview.from("02000000", decoded, accept)
+        assertFalse(review.accepted)
+        assertEquals("insufficient fee", review.rejectReason)
+        // A daemon that did not report a fee leaves it null rather than zero.
+        assertNull(review.feeSats)
+    }
+
+    @Test
     fun parsesDescriptorInfo() {
         val info = DescriptorInfo.from(
             JSONObject(

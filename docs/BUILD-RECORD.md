@@ -2,6 +2,117 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 29 — the 1.3.1 review: nine findings
+
+Built on 2026-12-02 (Asia/Seoul) from `main` at `b897032`. A code review of the
+1.3.0 sources found nine defects across the chain follower, both local wallet
+servers, the RPC client and the screens; all nine are fixed here, and nothing
+in the daemon, the package, the data directory or the signing changed. The
+Electrum and Esplora servers still default to off.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.3.1 (versionCode 29) |
+| Build | `:app:assembleDebug` in this checkout (no release keystore is present here, so no release APK was produced) |
+| Debug APK | `app-debug.apk`, 17,960,894 bytes, SHA-256 `6579e303aa73f33d23f86242769ec0d8e7fa0bc0d38d065fde495fc24c0939eb`; `aapt2 dump badging` reports `com.corejbh.pocketcore`, versionCode 29, versionName 1.3.1; the daemon inside it hashes to the pinned value below and that value is the one in its `BuildConfig` |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged, the same file as versionCode 22-28), now also pinned in `app/build.gradle.kts` and checked at packaging |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17 |
+| Lint | 0 errors, 23 warnings, 3 hints in `lintDebug` (`abortOnError = true`), the same set as versionCode 28; none in a file this build changed |
+| Unit tests | 591 passing in `testDebugUnitTest`, 0 failures, 0 skipped, 7 of them against a real Bitcoin Core 29.0.0 on regtest (4 Esplora, 3 Electrum); 554 before this build |
+
+The checks that ran were `:app:testDebugUnitTest` with `POCKETCORE_LIVE_BITCOIND`
+set (591 tests), `:app:lintDebug` (0 errors) and `:app:assembleDebug`;
+`verify-english.py` reports nothing new (the Korean summary at the end of
+`PRIVACY.md` is the one intended exception, unchanged since versionCode 21). The
+debug build needs `ANDROID_USER_HOME=/workspace/.android` in this container for
+the reasons recorded under versionCode 14 - the flags live in the build command,
+not in the repository.
+
+### The nine findings
+
+**1. A shrunk `debug.log` was read from the wrong end.** With
+`-shrinkdebugfile=1` the file becomes shorter than the offset a start recorded,
+and the read fell back to byte 0. A kept tail larger than the 1 MiB window then
+held the previous run's lines and not the `Binding RPC` line this start had just
+written, so a healthy daemon was judged FOREIGN and killed. A shrunken log is now
+read from its end (`NodePaths.readFromWindow`), which is where this start's line
+is.
+
+**2. The Electrum chain was never checked for a reorganisation.** `trackLoop`
+only followed when `tip > height`, so a fork at or below the index's tip left
+orphaned coins and history in place forever; and when a pruned node refused
+`getblock` for a block the index still needed, `processed == 0` broke the loop and
+every later pass broke at the same height. Every pass now compares
+`getblockhash(indexTipHeight)` with the hash the index recorded, rolls back to the
+highest agreeing height through a 144-block undo log (`ElectrumIndex.rollbackTo`,
+which restores spent coins, un-mines the block's mempool transactions and prunes
+history and spends above the fork), and rebuilds from `scantxoutset` when the fork
+is deeper than the log, the node's chain is shorter, or a block is gone. The
+header notification also compares the header hex, so a same-height reorg reaches
+a subscribed wallet.
+
+**3. A snapshot load under-counted a new phone's disk.** `loadtxoutset` expands
+the `.dat` into a leveldb chainstate - about 1.53x on the published mainnet
+snapshot - and `requiredLoadBytes` compared the file's own size when there was no
+chainstate to measure. The snapshot figure is now multiplied by 1.6 before the
+comparison, and the load message says so.
+
+**4. Both wallet servers accepted anything on their port.** Each connection owned
+a thread with no ceiling, an Electrum socket had `soTimeout = 0`, `readLine()` was
+unbounded, subscriptions and dispatch coroutines were unlimited. Now:
+`MAX_CONNECTIONS` (64 Electrum, 32 Esplora) with immediate close past it, a
+2 MB line cap answered with an error and a closed connection, a ten-minute idle
+timeout, `MAX_SUBSCRIPTIONS` (256) per connection and `MAX_IN_FLIGHT` (16)
+requests answered at once across the Electrum server.
+
+**5. The Esplora reader could be smuggled past.** `Transfer-Encoding` was ignored
+and two `Content-Length` headers were joined into `"5, 5"`, parsed as 0, and the
+body was read as the next request. A request carrying `Transfer-Encoding` is now
+501, a repeated or non-numeric `Content-Length` is 400, and the request line's
+`HTTP/1.x` is checked.
+
+**6. BROADCAST sent on the press.** The raw hex went straight to
+`sendrawtransaction`. It is now decoded (`decoderawtransaction`) and validated
+(`testmempoolaccept`) first, and an `AlertDialog` shows every output with its
+address and amount, the total, the fee and the vsize, with the node's txid;
+`sendrawtransaction` only runs from the dialog's BROADCAST. A transaction the node
+would refuse is reported with its reason and not offered.
+
+**7. Loopback, the daemon's hash and the RPC reader.** Both `start()` methods
+refuse a non-loopback address themselves instead of trusting the caller. The
+bundled `libbitcoind.so` SHA-256 is pinned in `app/build.gradle.kts` and compared
+at packaging (the runtime check used to hash the file it was checking, which made
+it circular). `RpcClient` reads at most 16 MiB per reply, follows no redirect and
+uses no cache. `NodeConfig` refuses to write an `rpcauth` line from an empty user
+or password - the start reports that - and a snapshot name loses its directory
+part, its leading dots and every character outside `A-Z a-z 0-9 . _ -`, with the
+target required to resolve inside the snapshot directory.
+
+**8. Concurrency and coroutine leaks.** The descriptor scan's `descriptorInfo`
+call is covered by `answerIfStillWanted`, and its progress poller is a child of
+the scan job. `NodeController` gives `thermalState` its own mutex (the timer, a
+switch flip and a stop no longer step the same state), `setSyncProfile` awaits the
+settings pass whose outcome its message describes, and `exportSnapshot` reports a
+pre-flight RPC failure instead of dumping unchecked. `EnvironmentGate.shouldEvaluate`
+is `@Synchronized`; `ElectrumController.addWallet`/`removeWallet` run under the
+lifecycle mutex, and the saved index is written to `.tmp` and moved over
+atomically.
+
+**9. Protocol, parsing and clipboard details.** The headers notification carries
+its tip in a one-element `params` array as protocol 1.4 says, and
+`blockchain.block.headers` reports 200 as `max` instead of the chain height. The
+watch-only scan parses amounts into satoshis (`BtcAmount`) and sums integers; a
+transaction with `confirmations: 0` or `blockhash: null` is unconfirmed; a
+64-character hexadecimal block query is read as a hash before it is tried as a
+height, and a lookup pinned to a block validates that hash. A sensitive copy is
+removed after a minute on Android 13 as well, and the timer is cancelled by an
+`OnPrimaryClipChangedListener` when something else was copied, so an unreadable
+clipboard (Android 10-12 in the background) is cleared only when nothing replaced
+the copy. The foreground service posts state updates with `notify` instead of
+re-binding the foreground notification every second, and still restores a card
+that was dismissed.
+
 ## versionCode 28 — an Esplora server the ldk-node wallet can use
 
 Built on 2026-12-02 (Asia/Seoul) from `main` at `d2fab02` (tag `v1.3.0`).

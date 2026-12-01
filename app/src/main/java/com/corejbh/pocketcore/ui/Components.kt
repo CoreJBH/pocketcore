@@ -52,46 +52,66 @@ import com.corejbh.pocketcore.core.NodeStatus
  * [SENSITIVE_CLIP_LIFETIME_MS], and the toast says so. A descriptor names every
  * address of somebody's wallet and a debug log names the daemon's paths, so
  * neither should stay readable in a clipboard another app can read.
+ *
+ * The timer runs on Android 13 too (versionCode 29). The flag keeps the item out
+ * of the clipboard preview and history, but it is still on the clipboard, and a
+ * wallet descriptor is worth less the shorter it sits there. Every sensitive copy
+ * is therefore removed after the same minute on every version, and the toast says
+ * which of the two protections is in force.
  */
 fun copyToClipboard(context: Context, label: String, text: String, isSensitive: Boolean = false) {
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val clip = ClipData.newPlainText(label, text)
     val markedSensitive = isSensitive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    if (markedSensitive) {
-        clip.description.extras = PersistableBundle().apply {
-            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+    if (isSensitive) {
+        if (markedSensitive) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
         }
-    }
-    manager.setPrimaryClip(clip)
-    if (isSensitive && !markedSensitive) {
+        manager.setPrimaryClip(clip)
         scheduleClipboardClear(context.applicationContext, manager, clip)
         Toast.makeText(
             context,
-            "Copied. This Android version cannot hide it, so it is cleared in ${SENSITIVE_CLIP_LIFETIME_MS / 1000} seconds.",
+            if (markedSensitive) {
+                "Copied. It is hidden from the clipboard preview and removed again in " +
+                    "${SENSITIVE_CLIP_LIFETIME_MS / 1000} seconds."
+            } else {
+                "Copied. This Android version cannot hide it, so it is cleared in " +
+                    "${SENSITIVE_CLIP_LIFETIME_MS / 1000} seconds."
+            },
             Toast.LENGTH_LONG
         ).show()
-    } else {
-        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+        return
     }
+    manager.setPrimaryClip(clip)
+    Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
 }
 
-/** How long a sensitive copy stays on the clipboard before Android 13. */
+/** How long a sensitive copy stays on the clipboard. */
 private const val SENSITIVE_CLIP_LIFETIME_MS = 60_000L
 
 /**
  * Removes a sensitive copy after [SENSITIVE_CLIP_LIFETIME_MS].
  *
- * Where the clipboard can be read, the clear happens only while it still holds
- * exactly what was copied, so a later copy of something else is left alone. On
- * Android 10 to 12 a background app cannot read the clipboard at all -
- * `getPrimaryClip()` answers null - so [ClipboardClear.shouldClear] clears
- * without the comparison there instead of never clearing.
+ * A listener is registered beside the timer as soon as the copy is made: a
+ * clipboard change after that point belongs to something else, and the timer then
+ * leaves the clipboard alone - which is what makes an unreadable clipboard
+ * (Android 10-12 in the background, `getPrimaryClip()` null) safe to clear, since
+ * a copy of another app's would have been seen by the listener
+ * ([ClipboardClear.shouldClear], versionCode 29). The listener is removed with the
+ * timer.
+ *
  * On API 26-27, where `clearPrimaryClip()` does not exist yet, an empty clip is
  * set instead.
  */
 private fun scheduleClipboardClear(context: Context, manager: ClipboardManager, clip: ClipData) {
     val copied = clip.getItemAt(0).coerceToText(context).toString()
+    val changed = java.util.concurrent.atomic.AtomicBoolean(false)
+    val listener = ClipboardManager.OnPrimaryClipChangedListener { changed.set(true) }
+    runCatching { manager.addPrimaryClipChangedListener(listener) }
     Handler(Looper.getMainLooper()).postDelayed({
+        runCatching { manager.removePrimaryClipChangedListener(listener) }
         val current = manager.primaryClip
         val currentText = if (current != null && current.itemCount > 0) {
             current.getItemAt(0).coerceToText(context).toString()
@@ -100,7 +120,7 @@ private fun scheduleClipboardClear(context: Context, manager: ClipboardManager, 
         } else {
             null
         }
-        if (!ClipboardClear.shouldClear(currentText, copied)) return@postDelayed
+        if (!ClipboardClear.shouldClear(currentText, copied, changed.get())) return@postDelayed
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             manager.clearPrimaryClip()
         } else {
@@ -110,8 +130,10 @@ private fun scheduleClipboardClear(context: Context, manager: ClipboardManager, 
 }
 
 /**
- * True where a sensitive copy is protected by the system itself (Android 13+),
- * false where the app has to clear the clipboard on a timer instead.
+ * True where a sensitive copy is hidden by the system itself (Android 13+).
+ *
+ * The item is still removed after a minute either way; this only decides which
+ * protection the note beside a sensitive COPY describes.
  */
 fun clipboardHidesSensitiveCopies(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 

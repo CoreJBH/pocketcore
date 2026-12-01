@@ -76,6 +76,43 @@ class EsploraServerTest {
         TestClient(port).also { clients.add(it) }
 
     @Test
+    fun `a non-loopback bind is refused`() {
+        // The wallet API must not be published to the network the phone is on;
+        // the check is in start() rather than in the caller's argument.
+        val listener = EsploraServer(EsploraRouter(FakeBackend()))
+        val failure = try {
+            listener.start(host = "0.0.0.0")
+            null
+        } catch (error: java.io.IOException) {
+            error
+        } finally {
+            listener.stop()
+        }
+        assertTrue(failure != null)
+        assertTrue(failure!!.message!!.contains("loopback"))
+    }
+
+    @Test
+    fun `the connection ceiling is a boundary`() {
+        assertTrue(connectionsAllowed(EsploraServer.MAX_CONNECTIONS - 1))
+        assertTrue(!connectionsAllowed(EsploraServer.MAX_CONNECTIONS))
+    }
+
+    @Test
+    fun `a chunked request is refused over the socket and the connection closes`() {
+        val port = freePort()
+        start(port)
+        val client = connect(port)
+        client.write(
+            "POST /tx HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n" +
+                "5\r\nhello\r\n0\r\n\r\n"
+        )
+        val response = client.read()
+        assertEquals(501, response.status)
+        assertEquals("close", response.headers["connection"])
+    }
+
+    @Test
     fun `a tip height is answered as plain text over the socket`() {
         val port = freePort()
         start(port)

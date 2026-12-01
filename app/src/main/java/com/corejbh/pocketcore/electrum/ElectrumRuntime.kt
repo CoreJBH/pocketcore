@@ -138,12 +138,17 @@ class ElectrumRuntime(
     override suspend fun headers(start: Long, count: Int): ElectrumHeaders? {
         val client = rpcProvider() ?: return null
         val tip = tip() ?: return null
-        val maximum = (tip.height + 1).toInt()
-        if (start >= maximum) return ElectrumHeaders("", 0, maximum)
+        // `max` is the protocol's word for "the most headers one reply may carry",
+        // not for the chain's height: Electrum wallets use it to size their next
+        // request. Reporting the tip height instead told a wallet on a long chain
+        // that the server would return a hundred thousand headers (versionCode 29).
+        val maximum = MAX_HEADERS_PER_REPLY
+        if (start > tip.height) return ElectrumHeaders("", 0, maximum)
         // One RPC per header, so a reply is capped well below the protocol's
         // 2016: a wallet that has to walk a thousand headers should still see
         // its phone stay responsive, and it will ask again for the next run.
-        val wanted = minOf(count, maximum - start.toInt(), MAX_HEADERS_PER_REPLY)
+        val remaining = (tip.height - start + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val wanted = minOf(count, remaining, maximum)
         val builder = StringBuilder(wanted * 160)
         var produced = 0
         for (offset in 0 until wanted) {
@@ -528,23 +533,80 @@ class ElectrumRuntime(
         var height = from
         var processed = 0
         var lastHash = ""
+        var failure: FollowFailure? = null
         while (height <= to && processed < limit) {
-            val hash = runCatching { client.blockHash(height) }.getOrNull() ?: break
-            val hex = runCatching { client.blockHex(hash) }.getOrNull() ?: break
-            val txs = ElectrumBlock.transactions(hex) ?: break
+            val hash = try {
+                client.blockHash(height)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: RpcException) {
+                // Only a block the node does not hold is a reason to rebuild; a
+                // busy or unreachable daemon is a reason to try again next pass.
+                failure = if (missingBlock(error)) FollowFailure.MISSING_BLOCK else null
+                break
+            } catch (error: Exception) {
+                break
+            }
+            // A block the node no longer has is the pruned case: the index cannot
+            // be advanced over it, and a caller that read "processed == 0" as
+            // "nothing to do" left the index frozen at the prune horizon for the
+            // rest of the session (versionCode 29).
+            val hex = try {
+                client.blockHex(hash)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: RpcException) {
+                failure = if (missingBlock(error)) FollowFailure.MISSING_BLOCK else null
+                break
+            } catch (error: Exception) {
+                break
+            }
+            val txs = ElectrumBlock.transactions(hex)
+            if (txs == null) {
+                failure = FollowFailure.UNREADABLE_BLOCK
+                break
+            }
             changed.addAll(index.applyBlock(height, hash, txs))
             lastHash = hash
             processed++
             height++
         }
         if (processed > 0) index.setTip(height - 1, lastHash)
-        return FollowResult(height, changed, processed)
+        return FollowResult(height, changed, processed, failure)
+    }
+
+    /** Why a block-following pass could not go on. */
+    enum class FollowFailure {
+        /** `getblockhash` or `getblock` refused: the node does not hold that block. */
+        MISSING_BLOCK,
+
+        /** The block arrived but its bytes are not a block this code can read. */
+        UNREADABLE_BLOCK
+    }
+
+    /**
+     * True when [error] says the node does not have the block, rather than that the
+     * call did not get through.
+     *
+     * Core answers a pruned block with `RPC_MISC_ERROR` and the words "Block not
+     * available (pruned data)", and a height past its tip with
+     * `RPC_INVALID_PARAMETER` and "Block height out of range". Both mean the index
+     * cannot read that block; a transport failure or warm-up means the daemon, not
+     * the chain, was the problem.
+     */
+    private fun missingBlock(error: RpcException): Boolean {
+        val message = error.message.orEmpty()
+        return message.contains("pruned", true) ||
+            message.contains("not available", true) ||
+            message.contains("out of range", true)
     }
 
     data class FollowResult(
         val nextHeight: Long,
         val changed: Set<String>,
-        val processed: Int
+        val processed: Int,
+        /** Null when the pass reached [to] or its limit; set when it stopped early. */
+        val failure: FollowFailure? = null
     )
 
     /**

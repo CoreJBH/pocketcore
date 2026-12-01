@@ -28,6 +28,17 @@ internal object StorageBudget {
      */
     const val RESERVE_BYTES = 64L * 1024 * 1024
 
+    /**
+     * LevelDB expansion of a snapshot file, as a fraction.
+     *
+     * The published mainnet snapshot (about 8.7 GiB) loads into a chainstate
+     * whose `disk_size` is 13.29 GB - 1.53x - because leveldb stores a key and an
+     * index beside every coin the `.dat` writes compactly. 16/10 keeps a margin
+     * without asking a phone for space the load will not use.
+     */
+    const val LOAD_EXPANSION_NUMERATOR = 16L
+    const val LOAD_EXPANSION_DENOMINATOR = 10L
+
     /** Bytes that have to be free to hold [sourceBytes] and keep the reserve. */
     fun requiredBytes(sourceBytes: Long): Long {
         if (sourceBytes <= 0L) return 0L
@@ -46,20 +57,42 @@ internal object StorageBudget {
      *    keeps the existing one beside it until background validation catches
      *    up, so the volume has to hold **both** at once.
      *
-     * The new chainstate holds the same coins as the file, so the snapshot's
-     * size is the floor of the estimate, and the chainstate already on this
-     * phone is a measured second estimate of the same set in Core's leveldb
-     * layout (at block 935,000 on mainnet the published 8.7 GiB snapshot loads
-     * into a chainstate whose `disk_size` is 13.29 GB). The larger of the two is
-     * taken, and the reserve still has to stay free for the daemon's own writes.
+     * The new chainstate holds the same coins as the file, but not in the file's
+     * compact serialization: Core replays the snapshot into its own leveldb
+     * layout, with a key, an index and per-entry overhead for every coin, and the
+     * published mainnet snapshot of block 935,000 (about 8.7 GiB of `.dat`) loads
+     * into a `disk_size` of 13.29 GB - a factor of about 1.53. A new phone has no
+     * chainstate of its own to measure that against, so the file's size alone
+     * under-counted the load by more than a third and the phone could run out of
+     * space in the middle of it (versionCode 29). The file's size is therefore
+     * multiplied by [LOAD_EXPANSION_NUMERATOR] / [LOAD_EXPANSION_DENOMINATOR]
+     * (1.6, a little above the published figure) before it is compared, and the
+     * existing chainstate - when there is one - is still the other estimate.
+     * The larger of the two is taken, and the reserve still has to stay free for
+     * the daemon's own writes.
      *
      * Either figure may be unknown (-1, a provider that does not report a size
      * or a phone with no chainstate yet); the known one is then used alone.
      */
     fun requiredLoadBytes(snapshotBytes: Long, existingChainstateBytes: Long): Long {
-        val estimate = maxOf(snapshotBytes, existingChainstateBytes)
+        val estimate = maxOf(expandedSnapshotBytes(snapshotBytes), existingChainstateBytes)
         if (estimate <= 0L) return 0L
         return withReserve(estimate)
+    }
+
+    /**
+     * What the snapshot file becomes once Core writes it as a chainstate.
+     *
+     * A `.dat` holds each coin as a compact serialized output; the chainstate
+     * Core loads it into holds the same coins with leveldb keys and indexes on
+     * top - about 1.53x the file on the published mainnet snapshot. 1.6 keeps a
+     * margin on the phone that cannot afford to be exact. The multiplication
+     * saturates rather than overflowing.
+     */
+    fun expandedSnapshotBytes(snapshotBytes: Long): Long {
+        if (snapshotBytes <= 0L) return 0L
+        if (snapshotBytes > Long.MAX_VALUE / LOAD_EXPANSION_NUMERATOR) return Long.MAX_VALUE
+        return snapshotBytes * LOAD_EXPANSION_NUMERATOR / LOAD_EXPANSION_DENOMINATOR
     }
 
     /**
@@ -163,7 +196,7 @@ internal object StorageBudget {
         existingChainstateBytes: Long,
         availableBytes: Long
     ): String {
-        val estimate = maxOf(snapshotBytes, existingChainstateBytes).coerceAtLeast(0L)
+        val estimate = maxOf(expandedSnapshotBytes(snapshotBytes), existingChainstateBytes).coerceAtLeast(0L)
         val need = requiredLoadBytes(snapshotBytes, existingChainstateBytes)
         val shortage = (need - availableBytes).coerceAtLeast(0L)
         val beside = if (existingChainstateBytes > 0L) {

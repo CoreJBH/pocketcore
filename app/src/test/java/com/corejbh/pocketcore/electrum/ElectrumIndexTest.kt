@@ -337,4 +337,108 @@ class ElectrumIndexTest {
         assertFalse(index.hasScript("11".repeat(32)))
         assertNotNull(index.ownerOfScript(scriptA))
     }
+
+    // --- Reorganisations (versionCode 29) ----------------------------------
+
+    @Test
+    fun `a reorganisation is rolled back with the coins the removed block spent`() {
+        val index = index()
+        index.applyScan(listOf(utxo("a1", 0, scriptA, hashA, 100_000, 100)), 100, 1L)
+        index.setTip(100, "hash100")
+        val spend = ElectrumTx(
+            txid = "b1",
+            inputs = listOf(ElectrumTxInput("a1", 0)),
+            outputs = listOf(ElectrumTxOutput(0, 60_000, scriptB))
+        )
+        index.applyBlock(101, "hash101", listOf(spend))
+        assertEquals("hash101", index.hashAt(101))
+        assertEquals("hash100", index.hashAt(100))
+        assertTrue(index.canRollbackTo(100))
+
+        val changed = index.rollbackTo(100)
+
+        // The coin the removed block spent is unspent again, and the coin it
+        // created is gone: both wallets have to be told.
+        assertTrue(changed.contains(hashA))
+        assertTrue(changed.contains(hashB))
+        assertEquals(ElectrumBalance(100_000, 0), index.balance(hashA))
+        assertEquals(ElectrumBalance(0, 0), index.balance(hashB))
+        assertEquals(listOf(ElectrumHistoryEntry("a1", 100)), index.history(hashA))
+        assertTrue(index.history(hashB).isEmpty())
+        assertNull(index.heightOf("b1"))
+        assertNull(index.spentBy(ElectrumOutpoint("a1", 0)))
+        assertEquals(100L to "hash100", index.tip())
+        // The log held one block, and it has been undone.
+        assertFalse(index.canRollbackTo(99))
+    }
+
+    @Test
+    fun `a transaction that is re-mined after a rollback is counted once`() {
+        val index = index()
+        index.applyScan(emptyList(), 100, 1L)
+        index.setTip(100, "hash100")
+        val coin = ElectrumTx(
+            "c1",
+            emptyList(),
+            listOf(ElectrumTxOutput(0, 10_000, scriptA))
+        )
+        index.applyBlock(101, "hash101a", listOf(coin))
+        assertEquals(10_000, index.balance(hashA).confirmed)
+
+        index.rollbackTo(100)
+        assertEquals(0, index.balance(hashA).confirmed)
+        assertTrue(index.history(hashA).isEmpty())
+
+        // The new chain at the same height carries the same transaction: it is
+        // counted once, at the height it is confirmed at now.
+        index.applyBlock(101, "hash101b", listOf(coin))
+        assertEquals(10_000, index.balance(hashA).confirmed)
+        assertEquals(listOf(ElectrumHistoryEntry("c1", 101)), index.history(hashA))
+        assertEquals(1, index.unspent(hashA).size)
+    }
+
+    @Test
+    fun `a rollback puts a transaction the block mined back in the mempool`() {
+        val index = index()
+        index.applyScan(listOf(utxo("a1", 0, scriptA, hashA, 100_000, 100)), 100, 1L)
+        index.setTip(100, "hash100")
+        val spend = ElectrumTx(
+            "m1",
+            listOf(ElectrumTxInput("a1", 0)),
+            listOf(ElectrumTxOutput(0, 90_000, scriptB))
+        )
+        index.applyMempool(spend, 1_000L)
+        index.applyBlock(101, "hash101", listOf(spend))
+        assertEquals(0, index.summary().mempoolCount)
+
+        index.rollbackTo(100)
+
+        // Before that block arrived the transaction was waiting in the mempool,
+        // and that is where the index finds itself again.
+        assertEquals(1, index.summary().mempoolCount)
+        assertTrue(index.isMempoolTxid("m1"))
+        assertEquals(ElectrumBalance(0, -100_000), index.balance(hashA))
+    }
+
+    @Test
+    fun `a fork deeper than the undo log is not described as a rollback`() {
+        val index = index()
+        index.setTip(1_000, "base")
+        for (height in 1_001L..1_145L) index.applyBlock(height, "hash$height", emptyList())
+
+        // The log keeps the last 144 blocks; the scan base is now out of reach.
+        assertFalse(index.canRollbackTo(1_000))
+        assertTrue(index.canRollbackTo(1_001))
+        // The base's own hash is still known (it is the point the scan set the
+        // tip to), but the blocks between it and the log cannot be undone.
+        assertEquals("base", index.hashAt(1_000))
+        assertNull(index.hashAt(999))
+
+        val changed = index.rollbackTo(1_000)
+        assertTrue(changed.isEmpty())
+        // The tip is the fork, but it cannot be described: the empty hash is the
+        // signal that a scan has to rebuild the index.
+        assertEquals(1_000L, index.tip().first)
+        assertEquals("", index.tip().second)
+    }
 }

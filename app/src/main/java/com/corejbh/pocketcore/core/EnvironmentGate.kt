@@ -29,6 +29,7 @@ internal class EnvironmentGate(
     private var lastAt = 0L
 
     /** True when this signal should be acted on. */
+    @Synchronized
     fun shouldEvaluate(signature: String): Boolean {
         val now = clock()
         if (signature == lastSignature && now - lastAt < windowMillis) return false
