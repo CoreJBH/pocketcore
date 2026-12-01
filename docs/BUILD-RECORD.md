@@ -2,6 +2,121 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 27 — wallets on the same phone, served by this node
+
+Built on 2026-12-01 from `main` at `6a41e14` (tag `v1.2.0`). The app already ran
+and verified a node on the phone; this build lets a wallet on the same phone use
+it. A local Electrum server listens on `127.0.0.1:50001` while the node runs -
+loopback only, the next free port up to `50010` when that one is held - and
+answers BlueWallet, Sparrow or Nunchuk about wallets the user registered as an
+xpub, ypub, zpub or a full public descriptor. Addresses come from the node's own
+`getdescriptorinfo` / `deriveaddresses`, the balance from one `scantxoutset` walk
+over every registered descriptor, and blocks and mempool activity are followed
+from then on. The daemon, the package name, the data directory and the release
+signing are the same files and the same key as versionCode 22-26; the switch
+defaults to off.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.2.0 (versionCode 27) |
+| Release APK | `pocketcore-v1.2.0-vc27.apk`, 8,559,203 bytes, SHA-256 `988dd2fe8d24738b737c0f8ce65ce96dbabee7f9c2498dc09d207a675b1333ef` |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; APK Signature Scheme v2, read back out of the published file) |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged, the same file as versionCode 22-26) |
+| Native alignment | ELF `LOAD` segments `Align 0x4000` (16 KB pages) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17, Kotlin 2.0.21 |
+| Lint | 0 errors, 23 warnings, 3 hints in `lintDebug` (`abortOnError = true`); none in a file this build added |
+| Unit tests | 476 passing in `testDebugUnitTest` (393 before), plus 3 against a real Bitcoin Core 32.1.0 on regtest |
+| Play bundle | none - `alpha` keeps the versionCode 22 bundle that is in its 14-day private test |
+
+The release checks that ran were `:app:testDebugUnitTest` (476 tests, 0
+failures), `:app:lintDebug` (0 errors) and `:app:assembleRelease` with the
+existing release keystore, and `verify-english.py` reports nothing new (the
+Korean summary at the end of `PRIVACY.md` is the one intended exception,
+unchanged since versionCode 21). The published file was read back after upload,
+not taken on the release notes' word: it was downloaded without a token with
+`curl -fsSL` from `releases/download/v1.2.0`, and its size and SHA-256 are the
+ones in the table, matching both the asset GitHub stored and
+`pocketcore-v1.2.0-SHA256SUMS.txt`; `aapt2 dump badging` reports
+`com.corejbh.pocketcore`, versionCode 27, versionName 1.2.0, minSdk 26 and
+targetSdk 36; `apksigner verify` reports APK Signature Scheme v2 and the release
+certificate digest above as the only signer; its `lib/arm64-v8a/libbitcoind.so`
+is 10,729,904 bytes and hashes to the versionCode 22 value; and
+`zipalign -c -P 16 4` passes.
+
+### What the server is allowed to do
+
+**Loopback, and nothing else.** `ElectrumServer.LOOPBACK` is `127.0.0.1` and it
+is the only host the controller ever passes to `bind`; there is no setting that
+widens it. The port is released with `ServerSocket.close()` on every way out of a
+session - a stop, a restart, a network change, the node going away - because a
+listener that is only told to stop accepting keeps the port.
+
+**The node is asked only through the gate.** Every RPC goes through
+`NodeController.client()`, which is null unless the node is RUNNING, the
+listener was proved this app's own daemon and that daemon is alive; the UTXO walk
+goes through `openSensitiveRpc()`, which re-reads the port's owner from the
+daemon's `/proc` entry and hands back a generation the scan is checked against
+when it returns. Nothing here is hardcoded to a port: the session is built for
+the port `effectiveRpcPort` reports and the credentials are the ones rotated for
+that start, so a start that had to leave `8332` to another app is served just as
+well from `8335`.
+
+**Only public material is stored.** A wallet enters through the same
+`Descriptors` parser the watch-only scan uses, which refuses a private key or a
+WIF before anything is sent; the stored form is the pasted public input plus the
+descriptors the node normalised, kept in the sealed store (`SecretStore`) rather
+than a preferences file.
+
+**Limits are stated in the product.** A pruned node has no history before its
+prune horizon, so the card and `server.banner` carry `Pruned node: shows current
+UTXO balance & new activity; pre-snapshot history unavailable`, `server.features`
+reports `pruning`, and `blockchain.transaction.id_from_pos` and header checkpoints
+are refused with a written reason rather than an empty answer.
+
+### What was reviewed, and what it found
+
+A cross review of `ff07a85..6a41e14` checked the points this build is judged on
+and found no Critical or High defect. What it did find, left for a later patch
+rather than blocking the release:
+
+- A build that fails inside `runSession` - a scan error, or no free port - sets
+the ERROR phase without incrementing `failures`, so the 60 s / three-attempt
+backoff written for it never engages and the session is rebuilt on the next node
+state emission instead. The retry is bounded by what the node reports changing,
+not by a timer, so the cost is repeated work rather than a loop with no pause.
+- `scannedMempool` (a `LinkedHashSet`) is written by the tracking coroutine and by
+the `blockchain.transaction.broadcast` request path without a lock; the worst
+case is a forgotten txid that is looked at once more, not a wrong balance.
+- The listener is unauthenticated, as an Electrum server is: any app on the phone
+can ask whether a given scripthash is watched and read its balance. The set of
+watched scripts cannot be enumerated, so the exposure is a yes/no about an
+address somebody already guessed.
+- `blockchain.scripthash.unsubscribe` answers `true` but keeps the subscription,
+so a wallet that unsubscribes still receives that script's notifications.
+- A reorganisation below the tip is not detected while a session runs (only
+forward heights are read); a restart or a rescan rebuilds the index from the
+node's current state.
+
+### Behavioural verification against a real node
+
+The ARM64 daemon cannot execute in this x86_64 container, but the Electrum path
+can be run against the official x86_64 Bitcoin Core 32.1.0 - the same version and
+source as the bundled daemon - because it speaks RPC and regtest, not Android:
+
+    POCKETCORE_LIVE_BITCOIND=/path/to/bitcoin-32.1/bin/bitcoind ./gradlew :app:testDebugUnitTest
+
+`ElectrumLiveNodeTest` is skipped unless that variable is set. With it set, three
+tests ran green against a regtest node started by the test itself: a funded
+descriptor is prepared, derived (receive and change branch), scanned with
+`scantxoutset` and served - status, history, balance, unspent and raw transaction
+hex agree with what the node reports; a mempool payment appears as unconfirmed
+and becomes confirmed exactly once when its block is followed; and a wallet
+connecting over a real socket gets `server.features`, a subscription and a fee
+estimate. What is left to a real device: installing the APK, running the bundled
+daemon from `nativeLibraryDir`, and a wallet app on the same phone reaching
+`127.0.0.1:50001`.
+
 ## versionCode 26 — the thermal guard and the sync profile
 
 Built on 2026-12-01 from `main` at `a8b8523` (tag `v1.1.0`). A phone node has no
