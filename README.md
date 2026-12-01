@@ -157,11 +157,14 @@ Every figure on these screens is an RPC answer from the phone's own node.
   switch in SETTINGS binds `http://127.0.0.1:3000` (3000-3010, loopback only) and
   answers the same wallet session over Esplora's JSON API: tip height and hash,
   blocks, headers and a block's `status` (in the best chain, its height, its
-  child), transactions with their status, Merkle proofs and the spend status of
-  each output, address and scripthash UTXOs and history - paged the way
-  `esplora-client` asks for it, with the cursor as a path segment
-  (`/txs/chain/{last_seen_txid}`) - fee estimates, and `POST /tx` broadcast, plus
-  a plain-text index at `/` that lists them. One `scantxoutset` walk fills the
+  child), transactions with their status, Merkle proofs in both shapes the
+  clients ask for - Esplora's JSON branch, and the BIP-37 `MerkleBlock` hex that
+  `ldk-node`'s `lightning-transaction-sync` reads to confirm a channel's funding
+  transaction - and the spend status of each output, address and scripthash
+  UTXOs and history - paged the way `esplora-client` asks for it, with the
+  cursor as a path segment (`/txs/chain/{last_seen_txid}`) - fee estimates, and
+  `POST /tx` broadcast, plus a plain-text index at `/` that lists them. One
+  `scantxoutset` walk fills the
   index both local servers answer from, so a wallet on either protocol sees the
   same coins; each listener closes its socket when its switch goes off or the
   node stops. A pruned node says what it cannot answer: a pruned block is

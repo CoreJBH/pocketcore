@@ -250,6 +250,56 @@ class EsploraRuntime(
     }
 
     /**
+     * The BIP-37 `MerkleBlock` for one transaction, built on the phone from the
+     * block's own header and txid list.
+     *
+     * The block is found the same way every other transaction route finds it: the
+     * wallet index knows the height of a transaction it recorded, `getblockhash`
+     * turns that into the block, and `getrawtransaction` with the block named
+     * works on a node without `txindex`. Everything the proof needs is then two
+     * more reads from that block - the 80-byte header and its txid list - and the
+     * tree is a few hundred hashes.
+     *
+     * Built here rather than asked for with `gettxoutproof` because the node's own
+     * answer costs a second read of the whole block from disk to find the same
+     * transaction, and because both answers are byte-identical: the live test
+     * beside this compares this server's proof with `gettxoutproof` for every
+     * transaction of a freshly mined block, and the unit test's vectors are that
+     * RPC's own bytes for blocks of one to seven transactions. A pruned block
+     * fails both ways - the bytes the proof is made of are gone - and that 404
+     * says so.
+     */
+    override suspend fun merkleBlockProof(txid: String): String {
+        val client = client()
+        val tx = verbose(client, txid)
+        val blockHash = tx.optString("blockhash", "")
+        if (blockHash.isEmpty()) {
+            throw EsploraFailure.notFound(
+                "Transaction $txid is not confirmed yet, so there is no block to prove it against."
+            )
+        }
+        val header = try {
+            client.headerHex(blockHash)
+        } catch (error: RpcException) {
+            throw EsploraFailure.notFound(describeMissing(blockHash, error, "block"))
+        }
+        val txids = try {
+            txidsOf(client, blockHash)
+        } catch (error: RpcException) {
+            throw EsploraFailure.notFound(describeMissing(blockHash, error, "block"))
+        }
+        if (txids.none { it.equals(txid, ignoreCase = true) }) {
+            throw EsploraFailure.notFound(
+                "Transaction $txid is not in block $blockHash according to this node."
+            )
+        }
+        return EsploraMerkleBlock.build(header, txids, txid)
+            ?: throw EsploraFailure.serverError(
+                "The Merkle block proof of $txid could not be built from block $blockHash."
+            )
+    }
+
+    /**
      * Whether one output is spent, and by which transaction when this server can
      * prove it.
      *

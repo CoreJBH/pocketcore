@@ -461,6 +461,68 @@ class EsploraLiveNodeTest {
     }
 
     @Test
+    fun `a merkle block proof is the bytes the node prints for every transaction of its block`() {
+        ensureServing()
+        val miner = "miner"
+        val watched = fundedAddress!!
+        // A block with a handful of payments to the watched script, so the tree
+        // has an odd width at one level and maybe two: the last hash is repeated
+        // where a hand-built tree most easily disagrees with Core's. Six payments
+        // and the coinbase make seven transactions, which repeats a hash twice.
+        repeat(6) { rpcString("sendtoaddress", listOf(watched, 0.01), wallet = miner) }
+        val mined = rpc(
+            "generatetoaddress",
+            listOf(1, rpcString("getnewaddress", wallet = miner)!!),
+            wallet = miner
+        ) as? JSONArray
+        assertNotNull("no block was mined", mined)
+        val blockHash = mined!!.optString(0)
+        followToTip()
+
+        val block = rpc("getblock", listOf(blockHash, 1)) as? JSONObject ?: error("no block")
+        val txids = block.getJSONArray("tx")
+        assertTrue("the block holds the payments", txids.length() >= 7)
+        val headerHex = rpcString("getblockheader", listOf(blockHash, false))!!
+
+        var checked = 0
+        for (position in 0 until txids.length()) {
+            val txid = txids.optString(position)
+            // A node without txindex finds a confirmed transaction only through
+            // the block the wallet index knows it in, so every transaction this
+            // server can answer for is one of the block's - and the proof has to
+            // be Core's own bytes for that transaction.
+            if (index!!.heightOf(txid) == null) continue
+            val answer = get("/tx/$txid/merkleblock-proof")
+            assertEquals(200, answer.status)
+            assertTrue(answer.contentType!!.startsWith("text/plain"))
+            // The header comes first and unchanged: a client checks the proof
+            // against the block header it already has.
+            assertTrue(answer.text().startsWith(headerHex))
+            val expected = rpcString("gettxoutproof", listOf(JSONArray().put(txid), blockHash))
+            assertNotNull("the node would not print a proof for $txid", expected)
+            assertEquals("proof for $txid at position $position", expected, answer.text())
+            checked++
+        }
+        assertTrue("no transaction of the block was proved", checked >= 6)
+
+        // The JSON branch beside it is untouched and still a branch, not a block.
+        val jsonProof = get("/tx/${txids.optString(1)}/merkle-proof").json()
+        assertTrue(jsonProof.getJSONArray("merkle").length() > 0)
+        assertEquals(
+            blockHash,
+            rpcString("getblockhash", listOf(jsonProof.getLong("block_height")))
+        )
+
+        // A transaction still in the mempool has no block to prove against. The
+        // client reads the 404 as "not confirmed yet" and keeps waiting, which is
+        // the right thing for a channel that has not been mined into a block.
+        val pending = rpcString("sendtoaddress", listOf(watched, 0.01), wallet = miner)!!
+        val unconfirmed = get("/tx/$pending/merkleblock-proof")
+        assertEquals(404, unconfirmed.status)
+        assertTrue(unconfirmed.text().contains("not confirmed"))
+    }
+
+    @Test
     fun `a transaction posted over http reaches the mempool and the wallet's utxos`() {
         ensureServing()
         val minerAddress = rpcString("getnewaddress", wallet = "miner")!!

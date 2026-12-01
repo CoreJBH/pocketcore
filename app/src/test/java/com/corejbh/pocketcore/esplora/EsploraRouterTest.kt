@@ -93,6 +93,13 @@ class EsploraRouterTest {
             missing?.let { throw it }
             return EsploraMerkleProof(840_000L, listOf("11".repeat(32)), 1)
         }
+        override suspend fun merkleBlockProof(txid: String): String {
+            missing?.let { throw it }
+            if (txid != this@EsploraRouterTest.txid) {
+                throw EsploraFailure.notFound("The node does not have the transaction $txid in a block.")
+            }
+            return "00".repeat(80) + "02".repeat(32)
+        }
         override suspend fun outputStatus(txid: String, index: Int): EsploraOutputStatus {
             missing?.let { throw it }
             if (txid != this@EsploraRouterTest.txid) {
@@ -405,6 +412,25 @@ class EsploraRouterTest {
     }
 
     @Test
+    fun `a merkle block proof is the hex a bip-37 client parses, apart from the json branch`() {
+        val response = get("/tx/$txid/merkleblock-proof")
+        assertEquals(200, response.status)
+        assertTrue(response.contentType.startsWith("text/plain"))
+        val hex = text(response)
+        assertTrue("the proof is hex", hex.length % 2 == 0 && hex.none { Character.digit(it, 16) < 0 })
+        assertEquals(hex.lowercase(), hex)
+        // The header the backend sent comes first, unchanged: a client checks the
+        // proof against the block it already knows.
+        assertTrue(hex.startsWith("00".repeat(80)))
+        // The JSON branch is still JSON and is still a different answer.
+        assertEquals(EsploraResponse.JSON, get("/tx/$txid/merkle-proof").contentType)
+
+        // A transaction this node cannot place in a block is a 404, which the
+        // client reads as "not confirmed" rather than as a broken server.
+        assertEquals(404, get("/tx/${"99".repeat(32)}/merkleblock-proof").status)
+    }
+
+    @Test
     fun `an unknown path is a 404 with a sentence and a wrong method a 405`() {
         val unknown = get("/mempool")
         assertEquals(404, unknown.status)
@@ -420,6 +446,7 @@ class EsploraRouterTest {
         assertEquals(200, root.status)
         assertTrue(text(root).contains("/scripthash/{scripthash}/txs"))
         assertTrue(text(root).contains("/outspend/{n}"))
+        assertTrue(text(root).contains("/merkleblock-proof"))
         assertTrue(text(root).contains("Pruned node"))
     }
 }

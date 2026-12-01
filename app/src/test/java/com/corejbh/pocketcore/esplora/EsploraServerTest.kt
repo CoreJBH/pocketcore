@@ -48,6 +48,7 @@ class EsploraServerTest {
         override suspend fun transactionHex(txid: String): String = "02000000"
         override suspend fun transactionStatus(txid: String): EsploraTxStatus = EsploraTxStatus.UNCONFIRMED
         override suspend fun merkleProof(txid: String): EsploraMerkleProof = EsploraMerkleProof(1, emptyList(), 0)
+        override suspend fun merkleBlockProof(txid: String): String = "00".repeat(96)
         override suspend fun outputStatus(txid: String, index: Int): EsploraOutputStatus = EsploraOutputStatus(false)
         override suspend fun broadcast(hex: String): String = txid
         override suspend fun scriptHistory(scripthash: String): List<ElectrumHistoryEntry> = emptyList()

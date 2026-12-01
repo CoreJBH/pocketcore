@@ -26,6 +26,7 @@ import org.json.JSONObject
  * GET  /tx/{txid}/raw              raw transaction bytes
  * GET  /tx/{txid}/status           {"confirmed": ...}
  * GET  /tx/{txid}/merkle-proof     {"block_height", "merkle", "pos"}
+ * GET  /tx/{txid}/merkleblock-proof  BIP-37 MerkleBlock, as hex
  * GET  /tx/{txid}/outspend/{n}     {"spent": ..., "txid", "vin", "status"}
  * POST /tx                        raw hex body -> txid, or 400 with the node's reason
  * GET  /address/{addr}/txs         JSON array of transactions
@@ -137,6 +138,13 @@ class EsploraRouter(private val backend: EsploraBackend) {
             "raw" -> EsploraResponse.binary(hexBytes(backend.transactionHex(txid)))
             "status" -> EsploraResponse.json(backend.transactionStatus(txid).toJson())
             "merkle-proof" -> EsploraResponse.json(backend.merkleProof(txid).toJson())
+            // Two proofs of the same fact in two shapes, and both are asked for:
+            // `esplora-client` reads the JSON branch above, while its
+            // `get_merkle_block` - what `lightning-transaction-sync` calls to
+            // confirm a channel's funding transaction - parses this one as a
+            // BIP-37 MerkleBlock. A 404 here is `Ok(None)` to that client, and an
+            // unconfirmed funding transaction never becomes a channel.
+            "merkleblock-proof" -> EsploraResponse.okText(backend.merkleBlockProof(txid))
             "outspend" -> outspendRoute(request, segments, txid)
             else -> throw EsploraFailure.notFound(unknownPath(request.path))
         }
@@ -324,7 +332,7 @@ class EsploraRouter(private val backend: EsploraBackend) {
             appendLine("GET /blocks/tip/hash")
             appendLine("GET /block-height/{height}")
             appendLine("GET /block/{hash} | /status | /header | /raw | /txids")
-            appendLine("GET /tx/{txid} | /hex | /raw | /status | /merkle-proof | /outspend/{n}")
+            appendLine("GET /tx/{txid} | /hex | /raw | /status | /merkle-proof | /merkleblock-proof | /outspend/{n}")
             appendLine("POST /tx  (raw transaction hex in the body)")
             appendLine("GET /address/{address}/txs | /utxo")
             appendLine("GET /scripthash/{scripthash}/txs | /utxo  (…/txs/chain/{last_seen_txid} pages)")

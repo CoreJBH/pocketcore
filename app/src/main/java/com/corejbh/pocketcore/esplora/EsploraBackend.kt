@@ -71,6 +71,13 @@ interface EsploraBackend {
     suspend fun merkleProof(txid: String): EsploraMerkleProof
 
     /**
+     * The BIP-37 `MerkleBlock` proving [txid] belongs to its block, as hex - the
+     * form `esplora-client`'s `get_merkle_block` parses. 404 when this node
+     * cannot show the transaction in a block: unconfirmed, or pruned.
+     */
+    suspend fun merkleBlockProof(txid: String): String
+
+    /**
      * Whether output [index] of [txid] is spent, and by what when it is known;
      * 404 when this node does not have the transaction, 400 when it has no such
      * output.
