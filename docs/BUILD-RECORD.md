@@ -2,6 +2,162 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 28 — an Esplora server the ldk-node wallet can use
+
+Built on 2026-12-02 (Asia/Seoul) from `main` at `d2fab02` (tag `v1.3.0`).
+versionCode 27 answered a wallet over Esplora's JSON API; this build answers the
+half of that API the client that actually connects to it asks for. That client is
+`ldk-node` 0.7.0 - the chain source behind ZeroWallet - whose
+`esplora-client` 0.12.3 is used by `lightning-transaction-sync` 0.2.0 for channel
+sync and by `bdk_esplora` 0.22.0 for the on-chain wallet scan. A review of
+versionCode 27 against those crate sources found five calls it made that this
+server did not route, one of them fatal on the first block update and one a page
+loop once a script had 25 history entries. All five are answered now, and
+`/tx/{txid}/merkleblock-proof` is added beside them for the BIP-37 proof
+`lightning-transaction-sync` reads to confirm a channel's funding transaction.
+The daemon, the package name, the data directory and the release signing are the
+same files and the same key as versionCode 22-27; both servers still default to
+off.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.3.0 (versionCode 28) |
+| Release APK | `pocketcore-v1.3.0-vc28.apk`, 8,592,359 bytes, SHA-256 `b18f42811d95fe5117a392c4a600cbeb9f190aeed1c3264e62c415c82818eb24` |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; APK Signature Scheme v2, read back out of the published file) |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged, the same file as versionCode 22-27) |
+| Native alignment | ELF `LOAD` segments `Align 0x4000` (16 KB pages) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17, Kotlin 2.0.21 |
+| Lint | 0 errors, 23 warnings, 3 hints in `lintDebug` (`abortOnError = true`); none in a file this build added |
+| Unit tests | 554 passing in `testDebugUnitTest`, 0 failures, 0 skipped, 7 of them against a real Bitcoin Core 32.1.0 on regtest (4 Esplora, 3 Electrum) |
+| Play bundle | none - `alpha` keeps the versionCode 22 bundle that is in its 14-day private test |
+
+The release checks that ran were `:app:testDebugUnitTest` with
+`POCKETCORE_LIVE_BITCOIND` set (554 tests, 0 failures, 0 skipped),
+`:app:lintDebug` (0 errors) and `:app:assembleRelease` with the existing release
+keystore; `verify-english.py` reports nothing new (the Korean summary at the end
+of `PRIVACY.md` is the one intended exception, unchanged since versionCode 21).
+The published file was read back after upload, not taken on the release notes'
+word: it was downloaded without a token with `curl -fsSL` from
+`releases/download/v1.3.0`, is byte-identical to the file that was signed
+(`cmp`), and its size and SHA-256 are the ones in the table, matching both the
+asset GitHub stored and `pocketcore-v1.3.0-SHA256SUMS.txt`; `aapt2 dump badging`
+reports `com.corejbh.pocketcore`, versionCode 28, versionName 1.3.0, minSdk 26 and
+targetSdk 36; `apksigner verify` reports APK Signature Scheme v2 and the release
+certificate digest above as the only signer; its `lib/arm64-v8a/libbitcoind.so`
+is 10,729,904 bytes and hashes to the versionCode 22 value; and
+`zipalign -c -P 16 4` passes. The tag `v1.3.0` points at `d2fab02`; this record
+and the README are the documentation commit that follows it.
+
+### The five answers, and the proof beside them
+
+- **`GET /block/{hash}/status`** - `{"in_best_chain", "height", "next_best"}`
+  from `getblockheader`, built in `EsploraBlockStatus`. A block on a side chain is
+  `in_best_chain: false` with no height; a block whose bytes were pruned still
+  answers, because the header and the block index are kept. The client asks this
+  on every tip it follows, right after the header, and a 404 failed the whole
+  channel sync.
+- **A path cursor on a script's history** - `/scripthash/{h}/txs/chain/{txid}` and
+  `/address/{a}/txs/chain/{txid}`. The cursor used to be read only from
+  `?last_seen_txid=`, so the path form the client sends was ignored and every
+  request returned page 1; with 25 or more history entries `bdk_esplora`'s scan
+  never ended. The query form is still honoured. A cursor this history does not
+  hold starts again at the beginning - one repeated page, which the client's own
+  `tx_count` check ends - rather than an error that fails a sync.
+- **`Tx.fee` is a number, always** - `0` for a coinbase, and for a transaction
+  whose input values this node cannot read, where it was `null`. `esplora-client`
+  deserializes it into a `u64`, so one null cost the client the whole page.
+- **`GET /tx/{txid}/outspend/{index}`** - `{"spent", "txid", "vin", "status"}`.
+  `spent` is `gettxout`'s answer from the node's own UTXO set; the spending
+  transaction is named when the mempool holds the spend
+  (`gettxspendingprevout`) or when this index watched the coin leave
+  (`ElectrumIndex.spentBy`), and left null otherwise rather than guessed at.
+  `lightning-transaction-sync` watches a channel's funding output this way.
+- **`ListenerSlot`** - the one listener each controller owns, behind a `Mutex`,
+  with the whole start/stop decision serialised per controller. Two state
+  emissions that both said "listen" used to pass the "nothing is open" check
+  while the first was still searching for a port, bind two sockets, and leave the
+  one that lost the assignment listening with nothing holding it.
+- **`GET /tx/{txid}/merkleblock-proof`** - the BIP-37 `MerkleBlock` as hex,
+  `text/plain; charset=utf-8`, built on the phone from the block's header and
+  txid list (`EsploraMerkleBlock`). 404 for a transaction that is not confirmed,
+  for one whose block was pruned, and for one this node cannot show. That 404 is
+  `Ok(None)` to the client, which for a funding transaction means "not in a block
+  yet" - the right answer, and the reason the bytes had to be exact: the live
+  test compares them with the node's own `gettxoutproof` for every transaction of
+  a mined block.
+
+### What the server is allowed to do
+
+**Loopback, and nothing else.** `EsploraServer.LOOPBACK` is `127.0.0.1` and it is
+the only host the controller ever passes to `start`; ports are searched from 3000
+to 3010. There is no setting that widens the host, and no manifest permission was
+added for it - the app already had the network permission the node uses.
+
+**The node is asked only through the gate.** Every RPC in `EsploraRuntime` goes
+through the `rpcProvider` the controller builds from `NodeController.client()`, so
+the same gate versionCode 27 was reviewed on applies here: null unless the node is
+RUNNING, the listener was proved this app's own daemon and that daemon is alive.
+Nothing in the Esplora code names a port.
+
+**The data is not touched.** The diff `d54d495..d2fab02` changes no data
+directory, no file name and no deletion path; `applicationId`, the versionCode
+history and both switches' defaults are as they were. A stop closes the listening
+socket and every client socket through `EsploraServer.stop`, now called from the
+listener slot so a bind and a stop cannot interleave.
+
+### What was reviewed, and what it found
+
+A cross review at `d54d495` verified the versionCode 27 Esplora server against
+`esplora-client` 0.12.3, `lightning-transaction-sync` 0.2.0 and `bdk_esplora`
+0.22.0 and held the release with three High and two Medium findings - the five
+answers above. A second review of `d54d495..d2fab02` read the whole diff and
+checked each one against those crate sources again, and found no Critical or High
+defect. What is left, none of it in the path the clients above use:
+
+- `/scripthash/{h}` and `/address/{a}` statistics and
+  `/block/{hash}/txid/{index}` are still not served; the current clients do not
+  ask for them.
+- A confirmed spend that happened before this index existed is reported as spent
+  with the spending transaction unnamed, because the node runs without `txindex`
+  and keeps no index of every spend. The mempool and the wallet index cover the
+  two cases a channel needs.
+- A transaction is answered only when the wallet index knows its block - the same
+  rule the Electrum server has always had on this node - so `/tx/{txid}`,
+  `/tx/{txid}/merkleblock-proof` and `/tx/{txid}/outspend/{n}` are for the wallets
+  registered here and their spends.
+- `confirmedSpends` is not part of the saved index: a restored index knows its
+  coins, not which transaction took the ones it no longer has, so a restart can
+  turn a named confirmed spend into `spent: true` with no `txid` until the spend
+  is seen again.
+- A cursor that no longer exists in the history (a reorganisation, a mempool
+  transaction) restarts the page, so a wallet can repeat one page; the client's
+  page-size check ends that, and it cannot loop on the same page.
+
+### Behavioural verification against a real node
+
+The ARM64 daemon cannot execute in this x86_64 container, but the HTTP path can be
+run against the official x86_64 Bitcoin Core 32.1.0 - the same version and source
+as the bundled daemon:
+
+    POCKETCORE_LIVE_BITCOIND=/path/to/bitcoin-32.1/bin/bitcoind ./gradlew :app:testDebugUnitTest
+
+`EsploraLiveNodeTest` starts its own regtest node and serves it over a real
+loopback socket. Its four tests passed in this build: the tip's height, hash and
+header against `getblockheader`, a block's status at the tip and one below it (and
+a 404 for a block the node does not have), a funded transaction with its status,
+satoshi values and a coinbase fee of `0`, history paged by path cursor for both
+the scripthash and address forms, an output's unspent answer, a 400 for an index
+the transaction does not have, a mempool spend named by `gettxspendingprevout` and
+the same spend named from the index once mined, a broadcast posted to `POST /tx`
+with a 400 for a refused one, and - for every transaction of a freshly mined
+seven-transaction block that this index knows - a `merkleblock-proof` equal byte
+for byte to the node's `gettxoutproof`, plus a 404 for a transaction still in the
+mempool. `ElectrumLiveNodeTest`'s three tests passed beside them, so the path
+versionCode 27 shipped is unchanged. What is left to a real device: installing the
+APK, running the bundled daemon from `nativeLibraryDir`, and a wallet app on the
+same phone reaching `127.0.0.1:3000`.
+
 ## versionCode 27 — wallets on the same phone, served by this node
 
 Built on 2026-12-01 from `main` at `6a41e14` (tag `v1.2.0`). The app already ran
