@@ -43,7 +43,7 @@ class EsploraRuntime(
 
     override val indexNote: String
         get() = "The local wallet index is still being built: the UTXO scan has not finished. " +
-            "Ask again once the Esplora card says LISTENING."
+            "Ask again once the Esplora card has stopped saying SCANNING."
 
     /** The tip is read once per second at most; a wallet polls it far more often. */
     private val tipLock = Any()
