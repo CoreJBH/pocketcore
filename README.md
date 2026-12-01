@@ -3,7 +3,7 @@
 **A real Bitcoin Core full node in your pocket. Every block checked by SHA-256d and libsecp256k1 on your own phone — no wallet, no accounts, no servers, no fake node.**
 
 <p>
-  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.3.0" src="https://img.shields.io/badge/Android-APK%201.3.0-3ddc84?style=flat-square"></a>
+  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.3.1" src="https://img.shields.io/badge/Android-APK%201.3.1-3ddc84?style=flat-square"></a>
   <img alt="Bitcoin Core 32.1" src="https://img.shields.io/badge/Bitcoin%20Core-32.1-f7931a?style=flat-square">
   <img alt="libsecp256k1" src="https://img.shields.io/badge/signatures-libsecp256k1-38bdf8?style=flat-square">
   <img alt="BIP324 v2 transport" src="https://img.shields.io/badge/P2P-BIP324%20v2-38bdf8?style=flat-square">
@@ -21,7 +21,7 @@ execution and every ECDSA/Schnorr signature check run inside the unmodified
 Bitcoin Core source, built for `aarch64-linux-android`, on the device in your
 hand.
 
-**Download.** Grab `pocketcore-v1.3.0-vc28.apk` from
+**Download.** Grab `pocketcore-v1.3.1-vc29.apk` from
 [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and install it
 (allow "install unknown apps" for the app you open it with). It is the
 release-signed build, `com.corejbh.pocketcore` - the same app ID and the same
@@ -197,9 +197,12 @@ Every figure on these screens is an RPC answer from the phone's own node.
   `getblockheader`, `getblock 2`) with size, weight, merkle root, nonce and its
   transaction list; pruned blocks still show their verified header. Look up a
   transaction by id, or tap one inside a block.
-- **Raw transaction broadcast.** Paste (or paste multi-line) signed hex and send
-  it with `sendrawtransaction`; the app shows the resulting txid with a copy
-  button, or the exact rejection reason bitcoind returned.
+- **Raw transaction broadcast, reviewed first.** Paste (or paste multi-line)
+  signed hex: `decoderawtransaction` and `testmempoolaccept` run before anything
+  is sent, and a dialog lists every output with its address and amount, the
+  total, the fee, the virtual size and the node's txid. `sendrawtransaction`
+  runs only from that dialog's BROADCAST, and a transaction the node would
+  refuse is reported with its own reason instead of being offered.
 - **Watch-only descriptors.** Paste a `wpkh`/`tr`/`sh(wpkh)`/`pkh` descriptor or
   a bare xpub/zpub/ypub and scan the UTXO set with `scantxoutset`: confirmed
   balance, addresses and unspent outputs, with no wallet database and no private
@@ -386,7 +389,7 @@ verify-english.py              fails if any non-English text enters the repo
 
 ## Install
 
-1. Download `pocketcore-v1.3.0-vc28.apk` from
+1. Download `pocketcore-v1.3.1-vc29.apk` from
    [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and copy it
    to the phone, or build it yourself with `./gradlew :app:assembleRelease`
    (which needs `keystore/keystore.properties`, see below).
@@ -414,16 +417,16 @@ cannot change what runs. GitHub only lets a token with the `workflows` scope
 add a file under `.github/workflows/`, so the repository keeps it in `docs/ci/`
 and the owner installs it there once.
 
-The current release APK is `pocketcore-v1.3.0-vc28.apk`, 8,592,359 bytes
+The current release APK is `pocketcore-v1.3.1-vc29.apk`, 8,604,243 bytes
 with SHA-256
-`b18f42811d95fe5117a392c4a600cbeb9f190aeed1c3264e62c415c82818eb24`; the full
+`ad932d7ea532e0af4b30e36b0542e8abba0f4780b6c921fd39eaea0832aa8948`; the full
 build record, including the bundled daemon's own hash, is in
 [docs/BUILD-RECORD.md](docs/BUILD-RECORD.md) and can be reproduced from the
 source with `./gradlew :app:assembleRelease`. The published file is read back
 after upload - `aapt2 dump badging`, `apksigner verify` and `zipalign -c` - so
 the size, the hash and the signer here are the ones the file has, not the ones a
 release note claimed. The Play `alpha` track still runs versionCode 22 in its
-14-day private test, so this GitHub APK is five versionCodes ahead of what Play
+14-day private test, so this GitHub APK is seven versionCodes ahead of what Play
 serves; both are signed with the same key, and the Play build catches up when
 the next bundle is uploaded.
 
@@ -663,7 +666,7 @@ Only bionic base libraries are needed: `libm.so`, `libdl.so`, `libc.so`.
 # A release build needs the keystore (see "One signature for every release")
 ./gradlew :app:assembleRelease        # -> app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:bundleRelease          # -> app/build/outputs/bundle/release/app-release.aab
-./gradlew :app:testDebugUnitTest      # 554 tests: parsers, formatting, the pulse curve, the guard, the profiles and the two local servers
+./gradlew :app:testDebugUnitTest      # 584 tests: parsers, formatting, the pulse curve, the guard, the profiles and the two local servers
 ./gradlew :app:lintDebug :app:lintRelease
 python3 verify-english.py             # fails if any non-English text sneaks in
 ```
@@ -731,9 +734,13 @@ its own binary.
   the only thing standing between another app on the phone and this node's chain
   data is that it must already know the scripthash or txid it asks about.
 - The server has no history to give before a pruned node's prune horizon, and it
-  says so rather than answering with an empty history; a reorganisation below the
-  tip is not followed while a session runs, and a restart or a rescan rebuilds
-  the index from the node's current state.
+  says so rather than answering with an empty history. A reorganisation is
+  followed: every pass compares the node's block hash at the index tip with the
+  one the index recorded and rolls back through a 144-block undo log, restoring
+  the coins the removed blocks spent and putting a re-mined transaction back in
+  the mempool; a fork deeper than the log, a shorter chain or a pruned block is
+  rebuilt from `scantxoutset`, and a pruned block no longer freezes the index
+  for the rest of the session.
 - The unit tests run on the JVM, but both local servers were also run against a
   real desktop Bitcoin Core on regtest: the Electrum path through the same code
   and a real socket, and the Esplora path through real HTTP requests - tip,
@@ -742,7 +749,7 @@ its own binary.
   cursor, an output's confirmed and mempool spend, and a broadcast posted to
   `POST /tx`. Setting
   `POCKETCORE_LIVE_BITCOIND=/path/to/bitcoind` makes
-  `./gradlew :app:testDebugUnitTest` run them beside the 554, and they are skipped
+  `./gradlew :app:testDebugUnitTest` run them beside the 584, and they are skipped
   without that variable. A wallet app reaching `127.0.0.1:50001` or
   `127.0.0.1:3000` on the phone is what a device install still has to show.
 
