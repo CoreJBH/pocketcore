@@ -3,7 +3,7 @@
 **A real Bitcoin Core full node in your pocket. Every block checked by SHA-256d and libsecp256k1 on your own phone — no wallet, no accounts, no servers, no fake node.**
 
 <p>
-  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.1.0" src="https://img.shields.io/badge/Android-APK%201.1.0-3ddc84?style=flat-square"></a>
+  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.2.0" src="https://img.shields.io/badge/Android-APK%201.2.0-3ddc84?style=flat-square"></a>
   <img alt="Bitcoin Core 32.1" src="https://img.shields.io/badge/Bitcoin%20Core-32.1-f7931a?style=flat-square">
   <img alt="libsecp256k1" src="https://img.shields.io/badge/signatures-libsecp256k1-38bdf8?style=flat-square">
   <img alt="BIP324 v2 transport" src="https://img.shields.io/badge/P2P-BIP324%20v2-38bdf8?style=flat-square">
@@ -21,7 +21,7 @@ execution and every ECDSA/Schnorr signature check run inside the unmodified
 Bitcoin Core source, built for `aarch64-linux-android`, on the device in your
 hand.
 
-**Download.** Grab `pocketcore-v1.1.0-vc26.apk` from
+**Download.** Grab `pocketcore-v1.2.0-vc27.apk` from
 [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and install it
 (allow "install unknown apps" for the app you open it with). It is the
 release-signed build, `com.corejbh.pocketcore` - the same app ID and the same
@@ -66,7 +66,9 @@ with `ENABLE_WALLET=OFF`, so there is no key store to fill even if someone tried
 
 **Nothing leaves the phone.** The daemon's only network traffic is its own P2P
 connections; RPC binds to `127.0.0.1` with a generated user and password and is
-never exposed to the LAN. `network_security_config.xml` allows cleartext HTTP to
+never exposed to the LAN. The Electrum server follows the same rule: it binds
+`127.0.0.1` and nothing else, and its switch is off until the user turns it on.
+`network_security_config.xml` allows cleartext HTTP to
 `127.0.0.1` and `localhost` only; every other destination is HTTPS-only, and the
 app makes no requests of its own.
 
@@ -106,7 +108,51 @@ Every figure on these screens is an RPC answer from the phone's own node.
   ECDSA or Schnorr signatures verified by `libsecp256k1` — on the phone's own
   CPU, while the app shows the height climbing.
 - **Wallet-free by design.** Built with `ENABLE_WALLET=OFF`; the node validates,
-  stores and serves the chain, and leaves keys to the wallet you already use.
+  stores and serves the chain, and leaves keys to the wallet you already use -
+  including, since versionCode 27, a wallet app on the same phone, through the
+  local Electrum server below.
+- **Local Electrum server, off until asked for.** SETTINGS carries one
+  `Electrum server` switch. While the node runs, the server binds
+  `127.0.0.1:50001` - loopback only, never `0.0.0.0` - and moves to the next
+  free port up to `50010` when another app holds that one, with the port it
+  actually opened shown on the card and copyable. A stop, a restart, a network
+  change or the node going away closes the listening socket and every client
+  socket, so the port is free for the next start. BlueWallet, Sparrow and
+  Nunchuk can then read the chain this phone already verified instead of asking
+  an outside server.
+- **Wallets are public descriptors.** Paste an `xpub`, `ypub`, `zpub` or a full
+  descriptor (`wpkh(...)`, `tr(...)`, `sh(wsh(...))`, ...). The same
+  `Descriptors` gate the watch-only scan uses runs first, so anything carrying a
+  private key or a WIF is refused before a byte reaches the node. Up to 12
+  wallets, each watched on its receive and change branch, 1000 addresses per
+  branch, kept in the sealed store rather than a preferences file.
+- **Addresses and balances come from this node.** `getdescriptorinfo`
+  normalises the descriptor and splits it into branches, `deriveaddresses`
+  expands it - the same engine `scantxoutset` uses to decide what belongs to a
+  descriptor, so the scripts the server watches and the outputs the scan finds
+  cannot disagree. The balance is one `scantxoutset` walk over every registered
+  descriptor at once. From then on each new block is read as raw hex and parsed
+  on the phone, a spend of a watched coin is found in the mempool through
+  `gettxspendingprevout`, and a payment waiting there is found by a budgeted scan
+  (above 20,000 mempool transactions the server follows spends only, and says
+  so). A broadcast from the wallet goes to this node, and its change output is in
+  the balance a moment later. The index the server builds is saved, so a start
+  that ends on the node's own block at that height skips the UTXO walk; adding or
+  removing a wallet invalidates it and rescans.
+- **Protocol 1.4 as wallets expect it.** `server.version`, `server.banner`,
+  `server.features` (with `pruning`), `blockchain.headers.subscribe` and
+  `block.header(s)`, `blockchain.scripthash.subscribe` / `unsubscribe` /
+  `get_history` / `get_balance` / `listunspent` / `get_mempool`,
+  `blockchain.transaction.get`, `blockchain.transaction.broadcast`,
+  `blockchain.transaction.get_merkle`, `blockchain.estimatefee`,
+  `blockchain.relayfee` and `mempool.get_fee_histogram`. Status notifications are
+  sent only when the status really changed, and a wallet that opens a
+  subscription and stops reading cannot block another.
+- **Its limits are stated, not hidden.** A pruned node has no history before its
+  prune horizon, so the card and `server.banner` say `Pruned node: shows current
+  UTXO balance & new activity; pre-snapshot history unavailable`; header
+  checkpoints and `transaction.id_from_pos` are refused with a written reason
+  instead of an empty answer.
 - **Live dashboard from RPC.** Block height and header height, sync percentage,
   chain state, peers in/out, mempool transaction count and memory, pruned chain
   size and prune height, uptime, difficulty, subversion, best block hash.
@@ -323,7 +369,7 @@ verify-english.py              fails if any non-English text enters the repo
 
 ## Install
 
-1. Download `pocketcore-v1.1.0-vc26.apk` from
+1. Download `pocketcore-v1.2.0-vc27.apk` from
    [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and copy it
    to the phone, or build it yourself with `./gradlew :app:assembleRelease`
    (which needs `keystore/keystore.properties`, see below).
@@ -351,16 +397,16 @@ cannot change what runs. GitHub only lets a token with the `workflows` scope
 add a file under `.github/workflows/`, so the repository keeps it in `docs/ci/`
 and the owner installs it there once.
 
-The current release APK is `pocketcore-v1.1.0-vc26.apk`, 8,511,639 bytes
+The current release APK is `pocketcore-v1.2.0-vc27.apk`, 8,559,203 bytes
 with SHA-256
-`4bf7a8916e93fd1573841991f15136927e31c1478458a27451022cad8e49a388`; the full
+`988dd2fe8d24738b737c0f8ce65ce96dbabee7f9c2498dc09d207a675b1333ef`; the full
 build record, including the bundled daemon's own hash, is in
 [docs/BUILD-RECORD.md](docs/BUILD-RECORD.md) and can be reproduced from the
 source with `./gradlew :app:assembleRelease`. The published file is read back
 after upload - `aapt2 dump badging`, `apksigner verify` and `zipalign -c` - so
 the size, the hash and the signer here are the ones the file has, not the ones a
 release note claimed. The Play `alpha` track still runs versionCode 22 in its
-14-day private test, so this GitHub APK is four versionCodes ahead of what Play
+14-day private test, so this GitHub APK is five versionCodes ahead of what Play
 serves; both are signed with the same key, and the Play build catches up when
 the next bundle is uploaded.
 
@@ -600,7 +646,7 @@ Only bionic base libraries are needed: `libm.so`, `libdl.so`, `libc.so`.
 # A release build needs the keystore (see "One signature for every release")
 ./gradlew :app:assembleRelease        # -> app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:bundleRelease          # -> app/build/outputs/bundle/release/app-release.aab
-./gradlew :app:testDebugUnitTest      # 393 tests: parsers, formatting, the pulse curve, the guard and the profiles
+./gradlew :app:testDebugUnitTest      # 476 tests: parsers, formatting, the pulse curve, the guard, the profiles and the Electrum server
 ./gradlew :app:lintDebug :app:lintRelease
 python3 verify-english.py             # fails if any non-English text sneaks in
 ```
@@ -657,7 +703,23 @@ its own binary.
   byte-for-byte (a build timestamp and the signing block differ): rebuild it
   yourself if you need a binary you fully trust.
 - This is a full node, not a wallet: no key material is stored, generated or
-  accepted by the app, and the daemon is compiled with `ENABLE_WALLET=OFF`.
+  accepted by the app, and the daemon is compiled with `ENABLE_WALLET=OFF`. The
+  Electrum server serves public descriptors, not keys, and that is why it can
+  exist in an app with no wallet.
+- The Electrum server is unauthenticated, as an Electrum server is: any app on
+  the phone can ask whether a scripthash it already guessed is watched, and read
+  that script's balance. The watched set itself cannot be enumerated, so the
+  exposure is a yes/no about an address somebody already had.
+- The server has no history to give before a pruned node's prune horizon, and it
+  says so rather than answering with an empty history; a reorganisation below the
+  tip is not followed while a session runs, and a restart or a rescan rebuilds
+  the index from the node's current state.
+- The unit tests run on the JVM, but the Electrum path was also run against a
+  real desktop Bitcoin Core 32.1.0 on regtest, three tests through the same code
+  and a real socket: `POCKETCORE_LIVE_BITCOIND=/path/to/bitcoin-32.1/bin/bitcoind
+  ./gradlew :app:testDebugUnitTest` runs those three beside the 476, and they are
+  skipped without that variable. A wallet app reaching `127.0.0.1:50001` on the
+  phone is what a device install still has to show.
 
 ## Contributors
 
