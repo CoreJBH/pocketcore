@@ -191,6 +191,18 @@ class ElectrumProtocol(private val backend: ElectrumBackend) {
     private suspend fun blockHeader(params: JSONArray): String {
         val height = params.optLong(0, -1)
         if (height < 0) throw ElectrumError.invalidParams("height must be a positive number")
+        // A checkpoint height asks for a merkle proof of the header against a
+        // later header, which needs a header chain this server does not keep. A
+        // plain string where the client expected an object would be parsed as a
+        // failure much later and much less clearly, so the limitation is stated
+        // here instead.
+        val checkpoint = params.optLong(1, 0L)
+        if (checkpoint > 0L) {
+            throw ElectrumError(
+                ElectrumError.SERVER,
+                "Header checkpoints are not served by this server: ask for the header without a checkpoint height"
+            )
+        }
         return backend.headerAt(height)
             ?: throw ElectrumError(ElectrumError.SERVER, "Block $height is not available from this node")
     }

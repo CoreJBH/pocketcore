@@ -141,6 +141,15 @@ class ElectrumProtocolTest {
     }
 
     @Test
+    fun `a header with a checkpoint height is refused instead of answered in the wrong shape`() {
+        val error = runCatching { call("blockchain.block.header", 900_000, 900_100) }.exceptionOrNull()
+        assertTrue(error is ElectrumError)
+        assertEquals(ElectrumError.SERVER, (error as ElectrumError).code)
+        // Without one, the header is the plain hex the protocol expects.
+        assertEquals(160, (call("blockchain.block.header", 900_000) as String).length)
+    }
+
+    @Test
     fun `a scripthash subscribe answers the status`() {
         assertEquals("status-hash", call("blockchain.scripthash.subscribe", scripthash))
     }
