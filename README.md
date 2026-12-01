@@ -3,7 +3,7 @@
 **A real Bitcoin Core full node in your pocket. Every block checked by SHA-256d and libsecp256k1 on your own phone — no wallet, no accounts, no servers, no fake node.**
 
 <p>
-  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.0.3" src="https://img.shields.io/badge/Android-APK%201.0.3-3ddc84?style=flat-square"></a>
+  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.1.0" src="https://img.shields.io/badge/Android-APK%201.1.0-3ddc84?style=flat-square"></a>
   <img alt="Bitcoin Core 32.1" src="https://img.shields.io/badge/Bitcoin%20Core-32.1-f7931a?style=flat-square">
   <img alt="libsecp256k1" src="https://img.shields.io/badge/signatures-libsecp256k1-38bdf8?style=flat-square">
   <img alt="BIP324 v2 transport" src="https://img.shields.io/badge/P2P-BIP324%20v2-38bdf8?style=flat-square">
@@ -21,7 +21,7 @@ execution and every ECDSA/Schnorr signature check run inside the unmodified
 Bitcoin Core source, built for `aarch64-linux-android`, on the device in your
 hand.
 
-**Download.** Grab `pocketcore-1.0.3-release-vc25.apk` from
+**Download.** Grab `pocketcore-v1.1.0-vc26.apk` from
 [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and install it
 (allow "install unknown apps" for the app you open it with). It is the
 release-signed build, `com.corejbh.pocketcore` - the same app ID and the same
@@ -180,6 +180,33 @@ Every figure on these screens is an RPC answer from the phone's own node.
   callback fires for signal strength and bandwidth as well, so a callback that
   repeats the connectivity state the policy already saw is coalesced instead of
   running another policy pass.
+- **Automatic thermal guard, on by default.** A phone node has no fan, so while a
+  node runs the app reads the battery temperature (`EXTRA_TEMPERATURE`) and
+  Android's own thermal status (`getCurrentThermalStatus`, API 29+) every five
+  seconds. From **40.0 °C** (or MODERATE) the P2P network is duty cycled - 15 s
+  on, 25 s off - so blocks already downloaded keep being verified while the
+  phone makes less heat; from **43.0 °C** (or SEVERE) `setnetworkactive false`
+  switches the network off, and it comes back by itself below **38.0 °C** with
+  LIGHT status or better. The daemon is never stopped, and a reading the phone
+  cannot give is never treated as "cool". It only undoes a pause it made itself:
+  a node the user stopped, a Wi-Fi / charger policy pause, and a network found
+  off without the guard having switched it off are all left alone, and no
+  `setnetworkactive true` is ever sent to them. It keeps working during
+  AssumeUTXO background validation because it never reads
+  `initialblockdownload`: a daemon that is running is a daemon that heats the
+  phone, whether it is syncing, caught up, or validating the chain state behind
+  a snapshot. Temperature and guard state are on the NODE tab and in the status
+  card, so a node that slowed down says why instead of looking stuck.
+- **Sync profile: `Eco` / `Balanced` / `Full`.** The same Bitcoin Core with three
+  resource ceilings, written into `bitcoin.conf` on every start: `par`,
+  `dbcache`, `maxconnections`, `maxmempool`, and `blocksonly=1` for Eco. Balanced
+  is the default and keeps the values earlier builds wrote, except that `par=4`
+  is now named instead of left to Core's one-thread-per-core auto-detection;
+  Eco is one verification thread, a 64 MB cache, 4 peers and block-only traffic -
+  the coolest to hold; Full is eight threads, a 256 MB cache and 12 peers -
+  the fastest and the most heat. Changing the profile restarts a running node so
+  the daemon picks it up; the chain, the peer cache and the descriptor are
+  untouched.
 - **Calm launch screen.** A 1.1 s midnight-navy splash: the tesseract mark
   settles once from 95% at full opacity, holds, and fades into the dashboard.
   The cyan halo behind the tile is one radial gradient drawn by the whole
@@ -296,7 +323,7 @@ verify-english.py              fails if any non-English text enters the repo
 
 ## Install
 
-1. Download `pocketcore-1.0.3-release-vc25.apk` from
+1. Download `pocketcore-v1.1.0-vc26.apk` from
    [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and copy it
    to the phone, or build it yourself with `./gradlew :app:assembleRelease`
    (which needs `keystore/keystore.properties`, see below).
@@ -324,15 +351,18 @@ cannot change what runs. GitHub only lets a token with the `workflows` scope
 add a file under `.github/workflows/`, so the repository keeps it in `docs/ci/`
 and the owner installs it there once.
 
-The current release APK is `pocketcore-1.0.3-release-vc25.apk`, 8,504,751 bytes
+The current release APK is `pocketcore-v1.1.0-vc26.apk`, 8,511,639 bytes
 with SHA-256
-`c66aa4c8e08cafdeebc846f36d3ad40004a9c9b617eb04758e15cb5b9c25c199`; the full
+`4bf7a8916e93fd1573841991f15136927e31c1478458a27451022cad8e49a388`; the full
 build record, including the bundled daemon's own hash, is in
 [docs/BUILD-RECORD.md](docs/BUILD-RECORD.md) and can be reproduced from the
-source with `./gradlew :app:assembleRelease`. The Play `alpha` track still runs
-versionCode 22 in its 14-day private test, so this GitHub APK is three versionCodes
-ahead of what Play serves; both are signed with the same key, and the Play build
-catches up when the next bundle is uploaded.
+source with `./gradlew :app:assembleRelease`. The published file is read back
+after upload - `aapt2 dump badging`, `apksigner verify` and `zipalign -c` - so
+the size, the hash and the signer here are the ones the file has, not the ones a
+release note claimed. The Play `alpha` track still runs versionCode 22 in its
+14-day private test, so this GitHub APK is four versionCodes ahead of what Play
+serves; both are signed with the same key, and the Play build catches up when
+the next bundle is uploaded.
 
 ## Configuration the app writes
 
@@ -344,6 +374,7 @@ daemon=0
 chain=<main|signet|testnet4>
 rpcauth=<generated user>:<salt>$<hmac-sha256>
 prune=<550 | 2048 | 5120 | 0>
+par=4
 dbcache=128
 maxconnections=8
 maxmempool=50
@@ -372,6 +403,25 @@ section of the active network. `proxy=` is a global option (its per-network form
 is a `=network` suffix on the value), which is why the Tor switch writes it above
 the section, next to the connection options. The values written here are the ones the app just
 verified as free, so the daemon and the app always agree on the endpoint.
+
+The four profile lines above (`par`, `dbcache`, `maxconnections`, `maxmempool`)
+are the `Balanced` profile, the default. `par` is written even there, because
+Core's own default is one verification thread per core (up to fifteen), which is
+not a phone's idea of a good time:
+
+| Option | `Eco` | `Balanced` (default) | `Full` |
+| --- | --- | --- | --- |
+| `par` (signature-verification threads) | 1 | 4 | 8 |
+| `dbcache` (block / UTXO cache) | 64 MB | 128 MB | 256 MB |
+| `maxconnections` | 4 | 8 | 12 |
+| `maxmempool` | 20 MB | 50 MB | 100 MB |
+| `blocksonly` | `1` | - | - |
+
+`blocksonly=1` stops the node relaying other people's unconfirmed transactions. It
+still validates every block as it arrives, and a transaction the user broadcasts
+through the app's own RPC is still accepted, so nothing the app offers needs the
+relay that is dropped. The profile is only read at start, so changing it while a
+node runs restarts that node.
 
 Tor routing is not only `proxy=`. An inbound socket would advertise the phone's
 address to every peer, and the DNS seeds are resolved by hostname - in the clear
@@ -550,7 +600,7 @@ Only bionic base libraries are needed: `libm.so`, `libdl.so`, `libc.so`.
 # A release build needs the keystore (see "One signature for every release")
 ./gradlew :app:assembleRelease        # -> app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:bundleRelease          # -> app/build/outputs/bundle/release/app-release.aab
-./gradlew :app:testDebugUnitTest      # 357 tests: parsers, formatting, the pulse curve
+./gradlew :app:testDebugUnitTest      # 393 tests: parsers, formatting, the pulse curve, the guard and the profiles
 ./gradlew :app:lintDebug :app:lintRelease
 python3 verify-english.py             # fails if any non-English text sneaks in
 ```
