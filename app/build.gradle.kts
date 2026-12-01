@@ -389,8 +389,32 @@ android {
         // bitmap) and launcher art rebuilt inside the 66dp adaptive-icon safe zone.
         // versionCode 2: edge-to-edge insets fix, launch splash, colorized
         // status card, midnight-blue theme and the blue launcher icon.
-        versionCode = 26
-        versionName = "1.1.0"
+        // versionCode 27: wallets on the same phone, served by this node. A local
+        // Electrum server listens on 127.0.0.1:50001 (the next free port above it
+        // when that one is taken) while the node runs, and closes when the node
+        // stops. BlueWallet, Sparrow and Nunchuk connect to it as they would to
+        // any Electrum server; what they ask about is the public descriptor the
+        // user registered - xpub, ypub, zpub or a full one - expanded by the
+        // node's own deriveaddresses, so the scripts the server watches are
+        // exactly the ones scantxoutset finds coins for.
+        //
+        // The balances and unspent outputs are the current UTXO set, found by one
+        // scantxoutset walk over every registered descriptor at once; new blocks
+        // (parsed from their raw bytes) and mempool spends (gettxspendingprevout,
+        // plus a budgeted scan for payments) are followed from then on. A pruned
+        // node has no history before its prune horizon, so the screen and the
+        // banner say so: "Pruned node: shows current UTXO balance & new activity;
+        // pre-snapshot history unavailable". The index is saved, and a start
+        // restores it when the block it ends at is still the node's, which spares
+        // the walk the phone would otherwise pay on every launch.
+        //
+        // The port is released with ServerSocket.close() on every path out of a
+        // session - a stop, a restart, a network change, the node going away - so
+        // the address the user copied keeps working next time. versionName moves
+        // to 1.2.0; the daemon, the package, the data directory and the signing
+        // are unchanged.
+        versionCode = 27
+        versionName = "1.2.0"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary().

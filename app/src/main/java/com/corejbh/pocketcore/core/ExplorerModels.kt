@@ -300,14 +300,30 @@ data class DescriptorInfo(
     val descriptor: String,
     val isRange: Boolean,
     val isSolvable: Boolean,
-    val hasPrivateKeys: Boolean
+    val hasPrivateKeys: Boolean,
+    /**
+     * The single-path descriptors a multipath descriptor (`<0;1>`) stands for.
+     *
+     * Core 32 answers `getdescriptorinfo` with this list, and it is what the
+     * local Electrum server registers: `deriveaddresses` on a multipath
+     * descriptor returns only the first path, so the branches have to be asked
+     * for one at a time. Empty for an ordinary descriptor.
+     */
+    val expansion: List<String> = emptyList()
 ) {
     companion object {
         fun from(json: JSONObject) = DescriptorInfo(
             descriptor = json.optString("descriptor"),
             isRange = json.optBoolean("isrange"),
             isSolvable = json.optBoolean("issolvable"),
-            hasPrivateKeys = json.optBoolean("hasprivatekeys")
+            hasPrivateKeys = json.optBoolean("hasprivatekeys"),
+            expansion = json.optJSONArray("multipath_expansion")?.let { array ->
+                buildList {
+                    for (index in 0 until array.length()) {
+                        array.optString(index, "").takeIf { it.isNotBlank() }?.let { add(it) }
+                    }
+                }
+            }.orEmpty()
         )
     }
 }

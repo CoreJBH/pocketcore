@@ -1,0 +1,594 @@
+package com.corejbh.pocketcore.electrum
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+
+/** A transaction output identified without its script. */
+data class ElectrumOutpoint(val txid: String, val vout: Int)
+
+/**
+ * One unspent output of a watched script.
+ *
+ * [height] is the block the output was confirmed in, and 0 means it exists only
+ * in the mempool - the same convention `blockchain.scripthash.listunspent`
+ * uses, so no conversion happens between the index and the protocol.
+ */
+data class ElectrumUtxo(
+    val txid: String,
+    val vout: Int,
+    val scriptHex: String,
+    val scripthash: String,
+    val satoshis: Long,
+    val height: Long,
+    val coinbase: Boolean = false
+) {
+    val outpoint: ElectrumOutpoint get() = ElectrumOutpoint(txid, vout)
+}
+
+/** One line of `blockchain.scripthash.get_history`. */
+data class ElectrumHistoryEntry(val txid: String, val height: Long)
+
+/** `blockchain.scripthash.get_balance`, in satoshis. */
+data class ElectrumBalance(val confirmed: Long, val unconfirmed: Long)
+
+/** Which wallet an indexed script belongs to, for the screen and for refunds of work. */
+data class ElectrumScriptOwner(
+    val walletId: String,
+    val label: String,
+    val address: String,
+    val branch: Int,
+    val index: Int
+)
+
+/**
+ * What the server knows about the watched scripts right now.
+ *
+ * The index is a plain in-memory structure with one lock around it, because the
+ * things that write it - the initial `scantxoutset` walk, each new block, each
+ * mempool transaction - and the things that read it - one Electrum request per
+ * connected wallet, on its own thread - genuinely run at the same time. Locking
+ * is coarse on purpose: the writes are short (a block's transactions are parsed
+ * before the lock is taken) and a request that waits a millisecond behind a
+ * block is still a fast request.
+ *
+ * **What is in it, and what is not.** A pruned node hands over the current UTXO
+ * set and every block after the prune horizon; it has no record of the
+ * transactions that spent an output before that. So confirmed history begins
+ * with what the scan found: the funding transaction of each unspent output the
+ * wallet still holds, at its block height. From then on every block and every
+ * mempool transaction is read as it arrives, so spends and receives after that
+ * point do appear - and this is exactly the limitation the screen states:
+ * "Pruned node: shows current UTXO balance & new activity; pre-snapshot history
+ * unavailable".
+ *
+ * The balance is therefore *not* a sum of history. It is the set of unspent
+ * outputs the scan found, minus what the mempool has since spent, plus what the
+ * mempool has since created. A wallet that recomputed a balance from the history
+ * this server can honestly produce (funding transactions only) would be right;
+ * one that expects every historical spend will notice the gap, which is why the
+ * note is on screen and in `server.features`.
+ */
+class ElectrumIndex {
+
+    private val lock = Any()
+
+    /** scripthash -> wallet script. */
+    private val owners = HashMap<String, ElectrumScriptOwner>()
+
+    /** scriptPubKey hex -> scripthash, so a block can be matched without hashing per output. */
+    private val scripts = HashMap<String, String>()
+
+    /** Confirmed unspent outputs of our scripts. */
+    private val confirmed = HashMap<ElectrumOutpoint, ElectrumUtxo>()
+
+    /** scripthash -> txid -> block height, for confirmed transactions that touch it. */
+    private val history = HashMap<String, MutableMap<String, Long>>()
+
+    /** Our mempool transactions, by txid, in arrival order. */
+    private val mempool = LinkedHashMap<String, MempoolEntry>()
+
+    /** outpoint -> txid of the mempool transaction spending it. */
+    private val mempoolSpends = HashMap<ElectrumOutpoint, String>()
+
+    /** txid -> block height, for every confirmed transaction the history names. */
+    private val txHeights = HashMap<String, Long>()
+
+    private var tipHeight = 0L
+    private var tipHash = ""
+    private var scanHeight = 0L
+    private var scanFinishedAt = 0L
+
+    /** One of our transactions as it waits in the mempool. */
+    data class MempoolEntry(
+        val txid: String,
+        val outputs: List<ElectrumUtxo>,
+        val spends: List<ElectrumOutpoint>,
+        val scripthashes: Set<String>,
+        val feeSat: Long?
+    )
+
+    /** A consistent copy of everything the screen shows, taken under the lock. */
+    data class Summary(
+        val scriptCount: Int,
+        val utxoCount: Int,
+        val satoshis: Long,
+        val mempoolCount: Int,
+        val tipHeight: Long,
+        val scanHeight: Long,
+        val scanFinishedAt: Long
+    )
+
+    // --- Writers -----------------------------------------------------------
+
+    /**
+     * Replaces the watched scripts. Called when a wallet is added, removed or
+     * re-derived; the caller rebuilds the balances from a scan afterwards,
+     * because the confirmed set refers to scripts that may no longer exist.
+     */
+    fun installOwners(next: Map<String, ElectrumScriptOwner>, nextScripts: Map<String, String>) {
+        synchronized(lock) {
+            owners.clear()
+            owners.putAll(next)
+            scripts.clear()
+            scripts.putAll(nextScripts)
+        }
+    }
+
+    /** Drops every piece of derived state, keeping the watched scripts. */
+    fun clearBalances() {
+        synchronized(lock) {
+            confirmed.clear()
+            history.clear()
+            txHeights.clear()
+            mempool.clear()
+            mempoolSpends.clear()
+            scanHeight = 0L
+            scanFinishedAt = 0L
+        }
+    }
+
+    /** The owner of a watched scripthash, or null when no wallet claims it. */
+    fun owner(scripthash: String): ElectrumScriptOwner? = synchronized(lock) { owners[scripthash] }
+
+    fun hasScript(scripthash: String): Boolean = synchronized(lock) { owners.containsKey(scripthash) }
+
+    fun ownerOfScript(scriptHex: String): String? =
+        synchronized(lock) { scripts[scriptHex.trim().lowercase()] }
+
+    /**
+     * Replaces the confirmed state with what `scantxoutset` found.
+     *
+     * The scan is the only source of pre-existing history there is, so the
+     * confirmed set and the confirmed history are rebuilt from it together: an
+     * output that the node no longer reports unspent is not in the index either,
+     * whether it was spent last week or five minutes before this scan.
+     */
+    fun applyScan(utxos: List<ElectrumUtxo>, height: Long, scannedAt: Long) {
+        synchronized(lock) {
+            confirmed.clear()
+            history.clear()
+            txHeights.clear()
+            for (utxo in utxos) {
+                confirmed[utxo.outpoint] = utxo
+                entryHistory(utxo.scripthash, utxo.txid, utxo.height)
+                txHeights[utxo.txid] = utxo.height
+            }
+            scanHeight = height
+            scanFinishedAt = scannedAt
+        }
+    }
+
+    /**
+     * Applies one block: outputs that pay a watched script become unspent, inputs
+     * that spend one are removed from the unspent set, and each touched script
+     * gets the transaction into its history.
+     *
+     * Returns the scripthashes whose status changed, which is what the server
+     * sends to subscribers.
+     */
+    fun applyBlock(height: Long, hash: String, txs: List<ElectrumTx>): Set<String> {
+        synchronized(lock) {
+            val changed = LinkedHashSet<String>()
+            for (tx in txs) {
+                // A transaction that was in the mempool and is now mined must not
+                // be counted twice: its mempool entry goes first, and the block's
+                // own view of it is what remains.
+                dropMempoolLocked(tx.txid, changed)
+                val touchedScripts = LinkedHashSet<String>()
+                for (output in tx.outputs) {
+                    val script = output.scriptHex.lowercase()
+                    val scripthash = scripts[script] ?: continue
+                    val utxo = ElectrumUtxo(
+                        txid = tx.txid,
+                        vout = output.vout,
+                        scriptHex = script,
+                        scripthash = scripthash,
+                        satoshis = output.valueSat,
+                        height = height
+                    )
+                    confirmed[utxo.outpoint] = utxo
+                    entryHistory(scripthash, tx.txid, height)
+                    changed.add(scripthash)
+                    touchedScripts.add(scripthash)
+                }
+                for (input in tx.inputs) {
+                    if (input.coinbase) continue
+                    val outpoint = ElectrumOutpoint(input.txid, input.vout)
+                    val spent = confirmed.remove(outpoint) ?: continue
+                    entryHistory(spent.scripthash, tx.txid, height)
+                    changed.add(spent.scripthash)
+                    touchedScripts.add(spent.scripthash)
+                }
+                // The height is what `blockchain.transaction.get` needs to find
+                // a confirmed transaction on a node that runs without txindex.
+                if (touchedScripts.isNotEmpty()) txHeights[tx.txid] = height
+            }
+            if (tipHeight == 0L || height > tipHeight) {
+                tipHeight = height
+                tipHash = hash
+            }
+            return changed
+        }
+    }
+
+    /**
+     * Records a mempool transaction if it touches a watched script.
+     *
+     * Returns the scripthashes whose status changed (empty when the transaction
+     * is somebody else's, which is the common case and must stay cheap).
+     */
+    fun applyMempool(tx: ElectrumTx, feeSat: Long?): Set<String> {
+        synchronized(lock) {
+            val outputs = ArrayList<ElectrumUtxo>(tx.outputs.size)
+            val touched = LinkedHashSet<String>()
+            for (output in tx.outputs) {
+                val script = output.scriptHex.lowercase()
+                val scripthash = scripts[script] ?: continue
+                outputs.add(
+                    ElectrumUtxo(
+                        txid = tx.txid,
+                        vout = output.vout,
+                        scriptHex = script,
+                        scripthash = scripthash,
+                        satoshis = output.valueSat,
+                        height = 0L
+                    )
+                )
+                touched.add(scripthash)
+            }
+            val spends = ArrayList<ElectrumOutpoint>(tx.inputs.size)
+            for (input in tx.inputs) {
+                if (input.coinbase) continue
+                val outpoint = ElectrumOutpoint(input.txid, input.vout)
+                val scripthash = outpointOwnerLocked(outpoint) ?: continue
+                spends.add(outpoint)
+                touched.add(scripthash)
+            }
+            if (touched.isEmpty()) return emptySet()
+            mempool.remove(tx.txid)
+            mempool[tx.txid] = MempoolEntry(tx.txid, outputs, spends, touched, feeSat)
+            rebuildMempoolSpendsLocked()
+            return touched
+        }
+    }
+
+    /** Forgets a mempool transaction that is gone (mined by a block we have not read yet, or evicted). */
+    fun dropMempool(txid: String): Set<String> {
+        synchronized(lock) {
+            val changed = LinkedHashSet<String>()
+            dropMempoolLocked(txid, changed)
+            return changed
+        }
+    }
+
+    private fun dropMempoolLocked(txid: String, changed: MutableSet<String>) {
+        val entry = mempool.remove(txid) ?: return
+        changed.addAll(entry.scripthashes)
+        rebuildMempoolSpendsLocked()
+    }
+
+    private fun rebuildMempoolSpendsLocked() {
+        mempoolSpends.clear()
+        for (entry in mempool.values) {
+            for (outpoint in entry.spends) mempoolSpends[outpoint] = entry.txid
+        }
+    }
+
+    fun setTip(height: Long, hash: String) {
+        synchronized(lock) {
+            tipHeight = height
+            tipHash = hash
+        }
+    }
+
+    fun tip(): Pair<Long, String> = synchronized(lock) { tipHeight to tipHash }
+
+    // --- Readers -----------------------------------------------------------
+
+    /**
+     * The Electrum status of a script: SHA-256, over the text
+     * `txid:height:txid:height:` in history order, as hex and **not** reversed
+     * (Electrum computes this one forward).
+     *
+     * A wallet compares this value against the one it computes from the history
+     * it was given; equal means "nothing new", different means "ask again". So
+     * the order has to be deterministic and has to match the order `get_history`
+     * returns, which is why both come from [historyLocked].
+     */
+    fun status(scripthash: String): String? = synchronized(lock) {
+        val entries = historyLocked(scripthash)
+        if (entries.isEmpty()) return null
+        val builder = StringBuilder(entries.size * 72)
+        for (entry in entries) builder.append(entry.txid).append(':').append(entry.height).append(':')
+        val digest = MessageDigest.getInstance("SHA-256").digest(builder.toString().toByteArray(Charsets.UTF_8))
+        val hex = "0123456789abcdef"
+        val out = StringBuilder(digest.size * 2)
+        for (byte in digest) {
+            val value = byte.toInt() and 0xFF
+            out.append(hex[value ushr 4]).append(hex[value and 0x0F])
+        }
+        out.toString()
+    }
+
+    fun history(scripthash: String): List<ElectrumHistoryEntry> = synchronized(lock) {
+        historyLocked(scripthash)
+    }
+
+    private fun historyLocked(scripthash: String): List<ElectrumHistoryEntry> {
+        val confirmedEntries = history[scripthash].orEmpty()
+        val out = ArrayList<ElectrumHistoryEntry>(confirmedEntries.size + 4)
+        for ((txid, height) in confirmedEntries) out.add(ElectrumHistoryEntry(txid, height))
+        for (entry in mempool.values) {
+            if (entry.scripthashes.contains(scripthash)) out.add(ElectrumHistoryEntry(entry.txid, 0L))
+        }
+        // Confirmed by height, then by txid so the order is stable for two
+        // transactions in the same block; unconfirmed (height 0) last, which is
+        // what Electrum expects to see at the end of a history.
+        return out.sortedWith(compareBy<ElectrumHistoryEntry> { if (it.height == 0L) Long.MAX_VALUE else it.height }.thenBy { it.txid })
+    }
+
+    fun balance(scripthash: String): ElectrumBalance = synchronized(lock) {
+        var confirmedSat = 0L
+        var unconfirmedSat = 0L
+        for (utxo in confirmed.values) {
+            if (utxo.scripthash != scripthash) continue
+            if (mempoolSpends.containsKey(utxo.outpoint)) {
+                unconfirmedSat -= utxo.satoshis
+            } else {
+                confirmedSat += utxo.satoshis
+            }
+        }
+        for (entry in mempool.values) {
+            for (utxo in entry.outputs) {
+                if (utxo.scripthash != scripthash) continue
+                if (mempoolSpends.containsKey(utxo.outpoint)) continue
+                unconfirmedSat += utxo.satoshis
+            }
+        }
+        ElectrumBalance(confirmedSat, unconfirmedSat)
+    }
+
+    fun unspent(scripthash: String): List<ElectrumUtxo> = synchronized(lock) {
+        val out = ArrayList<ElectrumUtxo>()
+        for (utxo in confirmed.values) {
+            if (utxo.scripthash != scripthash) continue
+            if (mempoolSpends.containsKey(utxo.outpoint)) continue
+            out.add(utxo)
+        }
+        for (entry in mempool.values) {
+            for (utxo in entry.outputs) {
+                if (utxo.scripthash != scripthash) continue
+                if (mempoolSpends.containsKey(utxo.outpoint)) continue
+                out.add(utxo)
+            }
+        }
+        out.sortWith(compareBy<ElectrumUtxo> { it.height }.thenBy { it.txid }.thenBy { it.vout })
+        out
+    }
+
+    /** The block height of a confirmed transaction the server knows about. */
+    fun heightOf(txid: String): Long? = synchronized(lock) {
+        txHeights[txid] ?: history.values.firstNotNullOfOrNull { it[txid] }
+    }
+
+    fun isMempoolTxid(txid: String): Boolean = synchronized(lock) { mempool.containsKey(txid) }
+
+    fun mempoolTxids(): Set<String> = synchronized(lock) { mempool.keys.toSet() }
+
+    /**
+     * Every outpoint the wallet still holds, confirmed or waiting in the mempool.
+     *
+     * This is the list `gettxspendingprevout` is asked about: an outpoint in it
+     * that the node says is being spent tells the server that a coin left the
+     * wallet before the block that spends it exists.
+     */
+    fun heldOutpoints(): List<ElectrumOutpoint> = synchronized(lock) {
+        val out = ArrayList<ElectrumOutpoint>(confirmed.size)
+        for (utxo in confirmed.values) {
+            if (!mempoolSpends.containsKey(utxo.outpoint)) out.add(utxo.outpoint)
+        }
+        for (entry in mempool.values) {
+            for (utxo in entry.outputs) {
+                if (!mempoolSpends.containsKey(utxo.outpoint)) out.add(utxo.outpoint)
+            }
+        }
+        out
+    }
+
+    fun summary(): Summary = synchronized(lock) {
+        Summary(
+            scriptCount = owners.size,
+            utxoCount = confirmed.size + mempool.values.sumOf { it.outputs.size },
+            satoshis = confirmed.values.sumOf { it.satoshis },
+            mempoolCount = mempool.size,
+            tipHeight = tipHeight,
+            scanHeight = scanHeight,
+            scanFinishedAt = scanFinishedAt
+        )
+    }
+
+    fun scanHeight(): Long = synchronized(lock) { scanHeight }
+
+    fun isReady(): Boolean = synchronized(lock) { scanFinishedAt > 0L }
+
+    /** Confirmed satoshis and unspent outputs per registered wallet, for the card. */
+    fun walletTotals(): Map<String, WalletTotal> = synchronized(lock) {
+        val totals = HashMap<String, WalletTotal>()
+        for (owner in owners.values) {
+            totals.getOrPut(owner.walletId) { WalletTotal(0L, 0) }
+        }
+        for (utxo in confirmed.values) {
+            if (mempoolSpends.containsKey(utxo.outpoint)) continue
+            val walletId = owners[utxo.scripthash]?.walletId ?: continue
+            val current = totals[walletId] ?: WalletTotal(0L, 0)
+            totals[walletId] = WalletTotal(current.satoshis + utxo.satoshis, current.utxoCount + 1)
+        }
+        for (entry in mempool.values) {
+            for (utxo in entry.outputs) {
+                if (mempoolSpends.containsKey(utxo.outpoint)) continue
+                val walletId = owners[utxo.scripthash]?.walletId ?: continue
+                val current = totals[walletId] ?: WalletTotal(0L, 0)
+                totals[walletId] = WalletTotal(current.satoshis + utxo.satoshis, current.utxoCount + 1)
+            }
+        }
+        totals
+    }
+
+    data class WalletTotal(val satoshis: Long, val utxoCount: Int)
+
+    /** Every watched scripthash, for a broadcast after a scan rebuilt the index. */
+    fun allScripthashes(): Set<String> = synchronized(lock) { owners.keys.toSet() }
+
+    /**
+     * The index as JSON, for the saved copy that spares the next start a scan.
+     *
+     * Only what was learned is written: the unspent outputs a scan found, the
+     * history that scan and the blocks since produced, and the height of every
+     * transaction in that history. The watched scripts are not stored - they are
+     * derived from the wallets, which are stored separately - so a changed wallet
+     * list invalidates the copy without any bookkeeping here.
+     */
+    fun exportState(): JSONObject = synchronized(lock) {
+        val utxos = JSONArray()
+        for (utxo in confirmed.values) {
+            utxos.put(
+                JSONObject()
+                    .put("txid", utxo.txid)
+                    .put("vout", utxo.vout)
+                    .put("script", utxo.scriptHex)
+                    .put("sh", utxo.scripthash)
+                    .put("sat", utxo.satoshis)
+                    .put("height", utxo.height)
+                    .put("coinbase", utxo.coinbase)
+            )
+        }
+        val historyObject = JSONObject()
+        for ((scripthash, entries) in history) {
+            val entryObject = JSONObject()
+            for ((txid, height) in entries) entryObject.put(txid, height)
+            historyObject.put(scripthash, entryObject)
+        }
+        val heights = JSONObject()
+        for ((txid, height) in txHeights) heights.put(txid, height)
+        return JSONObject()
+            .put("version", 1)
+            .put("tipHeight", tipHeight)
+            .put("tipHash", tipHash)
+            .put("scanHeight", scanHeight)
+            .put("scanFinishedAt", scanFinishedAt)
+            .put("utxos", utxos)
+            .put("history", historyObject)
+            .put("txHeights", heights)
+    }
+
+    /**
+     * Restores a state produced by [exportState], or returns false and changes
+     * nothing when the JSON is not one this build wrote.
+     *
+     * A confirmed output whose script is no longer watched is dropped: the wallet
+     * list is what decides which scripts exist, and a saved copy must not be able
+     * to make the server answer for a wallet that was removed.
+     */
+    fun importState(json: JSONObject): Boolean = synchronized(lock) {
+        if (json.optInt("version", 0) != 1) return false
+        val utxos = json.optJSONArray("utxos") ?: return false
+        val nextConfirmed = HashMap<ElectrumOutpoint, ElectrumUtxo>()
+        for (index in 0 until utxos.length()) {
+            val item = utxos.optJSONObject(index) ?: return false
+            val scripthash = item.optString("sh", "")
+            if (!owners.containsKey(scripthash)) continue
+            val utxo = ElectrumUtxo(
+                txid = item.optString("txid", ""),
+                vout = item.optInt("vout", 0),
+                scriptHex = item.optString("script", ""),
+                scripthash = scripthash,
+                satoshis = item.optLong("sat", 0L),
+                height = item.optLong("height", 0L),
+                coinbase = item.optBoolean("coinbase", false)
+            )
+            if (utxo.txid.isEmpty()) return false
+            nextConfirmed[utxo.outpoint] = utxo
+        }
+        val nextHistory = HashMap<String, MutableMap<String, Long>>()
+        val historyObject = json.optJSONObject("history") ?: JSONObject()
+        for (scripthash in historyObject.keys()) {
+            if (!owners.containsKey(scripthash)) continue
+            val entries = historyObject.optJSONObject(scripthash) ?: continue
+            val map = HashMap<String, Long>()
+            for (txid in entries.keys()) map[txid] = entries.optLong(txid, 0L)
+            nextHistory[scripthash] = map
+        }
+        val nextHeights = HashMap<String, Long>()
+        val heightsObject = json.optJSONObject("txHeights") ?: JSONObject()
+        for (txid in heightsObject.keys()) nextHeights[txid] = heightsObject.optLong(txid, 0L)
+
+        confirmed.clear()
+        confirmed.putAll(nextConfirmed)
+        history.clear()
+        history.putAll(nextHistory)
+        txHeights.clear()
+        txHeights.putAll(nextHeights)
+        tipHeight = json.optLong("tipHeight", 0L)
+        tipHash = json.optString("tipHash", "")
+        scanHeight = json.optLong("scanHeight", 0L)
+        scanFinishedAt = json.optLong("scanFinishedAt", 0L)
+        true
+    }
+
+    /**
+     * Drops everything that belongs to a script no wallet claims any more.
+     *
+     * Removing a wallet has to remove its coins from the totals as well: the
+     * screen would otherwise keep showing a balance for a wallet that is no
+     * longer listed, and a notification would fire for a script nobody watches.
+     */
+    fun pruneUnowned() {
+        synchronized(lock) {
+            val staleScripts = confirmed.values.filter { !owners.containsKey(it.scripthash) }
+            for (utxo in staleScripts) confirmed.remove(utxo.outpoint)
+            val staleHistory = history.keys.filter { !owners.containsKey(it) }
+            for (scripthash in staleHistory) history.remove(scripthash)
+            val staleMempool = mempool.values.filter { entry ->
+                entry.scripthashes.none { owners.containsKey(it) }
+            }
+            for (entry in staleMempool) mempool.remove(entry.txid)
+            rebuildMempoolSpendsLocked()
+        }
+    }
+
+    // --- Helpers -----------------------------------------------------------
+
+    private fun entryHistory(scripthash: String, txid: String, height: Long) {
+        history.getOrPut(scripthash) { HashMap() }[txid] = height
+    }
+
+    /** The scripthash of an outpoint we hold, confirmed or in the mempool. */
+    private fun outpointOwnerLocked(outpoint: ElectrumOutpoint): String? {
+        confirmed[outpoint]?.let { return it.scripthash }
+        for (entry in mempool.values) {
+            entry.outputs.firstOrNull { it.outpoint == outpoint }?.let { return it.scripthash }
+        }
+        return null
+    }
+}

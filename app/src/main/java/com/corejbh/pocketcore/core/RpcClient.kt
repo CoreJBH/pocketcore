@@ -226,6 +226,112 @@ class RpcClient(
     suspend fun sendRawTransaction(hex: String): String =
         call("sendrawtransaction", listOf(hex), timeoutMs = 30_000).asString()
 
+    // --- Electrum server ---------------------------------------------------
+
+    /**
+     * The addresses a descriptor derives, in index order.
+     *
+     * This is how the local Electrum server turns a wallet's public descriptor
+     * into the scriptPubKeys it has to watch: the node expands the descriptor
+     * itself, so the addresses are the very ones `scantxoutset` will find coins
+     * for, and nothing in the app has to implement BIP32 arithmetic to agree
+     * with it. A ranged descriptor needs the range; Core refuses one without it
+     * ("Range must be specified for a ranged descriptor").
+     */
+    suspend fun deriveAddresses(descriptor: String, range: IntRange? = null): List<String> {
+        val params: List<Any?> = if (range == null) {
+            listOf(descriptor)
+        } else {
+            listOf(descriptor, JSONArray().put(range.first).put(range.last))
+        }
+        val result = call("deriveaddresses", params, timeoutMs = 60_000)
+        val array = result as? JSONArray ?: return emptyList()
+        return buildList {
+            for (index in 0 until array.length()) {
+                array.optString(index, "").takeIf { it.isNotBlank() }?.let { add(it) }
+            }
+        }
+    }
+
+    /** A block as raw bytes, as the hex the parser in the Electrum server reads. */
+    suspend fun blockHex(hash: String): String =
+        call("getblock", listOf(hash, 0), timeoutMs = 60_000).asString()
+
+    /** The txids of a block, in block order (verbosity 1). */
+    suspend fun blockTxids(hash: String): List<String> =
+        blockTxidList(call("getblock", listOf(hash, 1), timeoutMs = 60_000))
+
+    private fun blockTxidList(result: Any?): List<String> {
+        val object0 = result as? JSONObject ?: return emptyList()
+        val array = object0.optJSONArray("tx") ?: return emptyList()
+        return buildList {
+            for (index in 0 until array.length()) {
+                array.optString(index, "").takeIf { it.isNotBlank() }?.let { add(it) }
+            }
+        }
+    }
+
+    /** The 80-byte header of a block, as hex, for `blockchain.block.header`. */
+    suspend fun headerHex(hash: String): String =
+        call("getblockheader", listOf(hash, false)).asString()
+
+    /** Every transaction waiting in the mempool, by txid. */
+    suspend fun rawMempool(): List<String> {
+        val array = call("getrawmempool", listOf(false), timeoutMs = 30_000) as? JSONArray ?: return emptyList()
+        return buildList {
+            for (index in 0 until array.length()) {
+                array.optString(index, "").takeIf { it.isNotBlank() }?.let { add(it) }
+            }
+        }
+    }
+
+    /**
+     * Which mempool transaction spends each of [outpoints], when one does.
+     *
+     * The Electrum server has to know that one of the wallet's coins left, and
+     * by which transaction, without reading the whole mempool: Core answers
+     * exactly that for a list of outpoints in one call (version 25 and later),
+     * and an outpoint nothing spends is simply returned without a spending txid.
+     *
+     * Returns outpoint (as "txid:vout") -> spending txid.
+     */
+    suspend fun spendingPrevout(outpoints: List<Pair<String, Int>>): Map<String, String> {
+        if (outpoints.isEmpty()) return emptyMap()
+        val params = JSONArray()
+        for ((txid, vout) in outpoints) {
+            params.put(JSONObject().put("txid", txid).put("vout", vout))
+        }
+        val result = call("gettxspendingprevout", listOf(params), timeoutMs = 20_000) as? JSONArray
+            ?: return emptyMap()
+        val out = HashMap<String, String>(result.length())
+        for (index in 0 until result.length()) {
+            val item = result.optJSONObject(index) ?: continue
+            val txid = item.optString("txid", "")
+            val vout = item.optInt("vout", -1)
+            val spending = item.optString("spendingtxid", "")
+            if (txid.isBlank() || spending.isBlank()) continue
+            out["$txid:$vout"] = spending
+        }
+        return out
+    }
+
+    /** `getrawtransaction` as raw hex, pinned to [blockHash] when one is given. */
+    suspend fun rawTransactionHex(txid: String, blockHash: String? = null): String {
+        val params: List<Any?> = if (blockHash.isNullOrBlank()) listOf(txid, 0) else listOf(txid, 0, blockHash)
+        return call("getrawtransaction", params, timeoutMs = 30_000).asString()
+    }
+
+    /**
+     * The node's fee estimate for [blocks] confirmations, in BTC/kB, or null
+     * when it has too little data to give one.
+     */
+    suspend fun estimateSmartFee(blocks: Int): Double? {
+        val result = runCatching { call("estimatesmartfee", listOf(blocks)) }.getOrNull() as? JSONObject
+            ?: return null
+        if (!result.has("feerate")) return null
+        return result.optDouble("feerate").takeIf { it > 0.0 }
+    }
+
     // --- Watch-only descriptors -------------------------------------------
 
     suspend fun descriptorInfo(descriptor: String): DescriptorInfo =
@@ -250,6 +356,22 @@ class RpcClient(
     /** Progress and best-block information of a scan that is still running. */
     suspend fun scanStatus(): JSONObject =
         call("scantxoutset", listOf("status"), timeoutMs = 10_000).asObject()
+
+    /**
+     * Starts a UTXO scan over several descriptors at once.
+     *
+     * `scantxoutset` accepts a list of scan objects and walks the UTXO set once
+     * for all of them, which is what the local Electrum server needs: every
+     * wallet it answers for is scanned in one pass instead of one walk per
+     * wallet. Each object is `{"desc": ..., "range": [0, n]}` for a ranged
+     * descriptor and `{"desc": ...}` for one with a fixed path.
+     */
+    suspend fun scanTxOutSet(objects: JSONArray): JSONObject =
+        call(
+            "scantxoutset",
+            listOf("start", objects),
+            timeoutMs = 60 * 60 * 1000
+        ).asObject()
 
     suspend fun scanAbort(): Any? = call("scantxoutset", listOf("abort"), timeoutMs = 10_000)
 

@@ -122,6 +122,9 @@ fun SettingsScreen(
         DescriptorCard(scan, state)
 
         SpacerH(12)
+        ElectrumCard(state)
+
+        SpacerH(12)
         CardBox {
             SectionLabel("Storage")
             SpacerH(10)

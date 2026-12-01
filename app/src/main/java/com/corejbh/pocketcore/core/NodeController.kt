@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.corejbh.pocketcore.electrum.ElectrumController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -416,6 +417,10 @@ object NodeController {
             _state.value = NodeUiState(config = settings.state.value)
             ready = true
         }
+        // The local Electrum server hangs off this controller's state: it starts
+        // when the node becomes usable and stops the moment it is not, in the
+        // activity and in the foreground service alike (versionCode 27).
+        ElectrumController.attach(appContext)
         scope.launch { startup() }
     }
 

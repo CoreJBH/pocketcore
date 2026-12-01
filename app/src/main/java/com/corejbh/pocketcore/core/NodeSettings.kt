@@ -72,7 +72,20 @@ data class NodeSettingsState(
     val snapshotPath: String? = null,
     val snapshotLabel: String? = null,
     val descriptorInput: String = "",
-    val descriptorNormalized: String? = null
+    val descriptorNormalized: String? = null,
+    /**
+     * The local Electrum server's switch. Off by default: serving a wallet is
+     * something the user asks for, and a port opened without being asked is a
+     * service nobody is watching.
+     */
+    val electrumEnabled: Boolean = false,
+    /**
+     * The wallets the Electrum server answers for, as JSON
+     * ([ElectrumWallet] list). It holds public descriptors only, and it is kept
+     * in the sealed store like the watch-only descriptor: it is still the
+     * address set of somebody's wallet.
+     */
+    val electrumWallets: String = ""
 )
 
 /**
@@ -159,7 +172,9 @@ class NodeSettings(context: Context) {
             snapshotPath = prefs.getString(KEY_SNAPSHOT_PATH, null),
             snapshotLabel = prefs.getString(KEY_SNAPSHOT_LABEL, null),
             descriptorInput = secrets.read(KEY_DESCRIPTOR_INPUT) ?: "",
-            descriptorNormalized = secrets.read(KEY_DESCRIPTOR_NORMALIZED)
+            descriptorNormalized = secrets.read(KEY_DESCRIPTOR_NORMALIZED),
+            electrumEnabled = prefs.getBoolean(KEY_ELECTRUM_ENABLED, false),
+            electrumWallets = secrets.read(KEY_ELECTRUM_WALLETS) ?: ""
         )
     }
 
@@ -259,6 +274,27 @@ class NodeSettings(context: Context) {
         Unit
     }
 
+    suspend fun setElectrumEnabled(value: Boolean) = edit { putBoolean(KEY_ELECTRUM_ENABLED, value) }
+
+    /**
+     * Stores the Electrum wallet list.
+     *
+     * A descriptor is not a key, but it is the address set of a wallet, so the
+     * list goes through [SecretStore] exactly as the watch-only descriptor does,
+     * and a blank list removes the entry rather than leaving an empty one behind.
+     */
+    suspend fun setElectrumWallets(json: String) = writeLock.withLock {
+        withContext(Dispatchers.IO) {
+            if (json.isBlank() || json == "[]") {
+                secrets.remove(KEY_ELECTRUM_WALLETS)
+            } else {
+                secrets.write(KEY_ELECTRUM_WALLETS, json)
+            }
+            _state.value = read()
+        }
+        Unit
+    }
+
     /** A new credential pair, used when an RPC port had to be left to another app. */
     suspend fun rotateCredentials() = writeLock.withLock {
         withContext(Dispatchers.IO) {
@@ -303,6 +339,8 @@ class NodeSettings(context: Context) {
         private const val KEY_SNAPSHOT_LABEL = "snapshot_label"
         private const val KEY_DESCRIPTOR_INPUT = "descriptor_input"
         private const val KEY_DESCRIPTOR_NORMALIZED = "descriptor_normalized"
+        private const val KEY_ELECTRUM_ENABLED = "electrum_enabled"
+        private const val KEY_ELECTRUM_WALLETS = "electrum_wallets"
 
         private const val ALPHABET =
             "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"

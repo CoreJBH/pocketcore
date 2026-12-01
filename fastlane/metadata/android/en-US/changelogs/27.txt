@@ -1,0 +1,13 @@
+versionCode 27 (1.2.0)
+
+- Settings has a local Electrum server: turn it on and BlueWallet, Sparrow or
+  Nunchuk can connect to this phone's own node at 127.0.0.1:50001.
+- Register wallets as xpub, ypub, zpub or a full descriptor. Receive and change
+  branches are watched, 1000 addresses each; private keys are refused.
+- Balances, unspent outputs, history, fee estimates and broadcasts come from the
+  node you already run. New blocks and mempool spends are followed as they
+  arrive; the first scan walks the UTXO set once, and a saved index spares the
+  next start that walk.
+- Pruned node: shows current UTXO balance and new activity; history before the
+  scan is not available.
+- The port is closed when the node stops, and the server never outlives it.
