@@ -2,6 +2,76 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 26 — the thermal guard and the sync profile
+
+Built on 2026-12-01 from `main` at `a8b8523` (tag `v1.1.0`). A phone node has no
+fan, so long block verification - a first sync, or the background validation of
+an AssumeUTXO snapshot - heats it until Android throttles the CPU itself. This
+build watches the phone and spends a little throughput on purpose instead: the
+P2P network is duty cycled from 40.0 C (15 s on, 25 s off) and switched off from
+43.0 C until the phone cools to 38.0 C, while the daemon keeps verifying what it
+already has. It only undoes a pause it made itself. The same build lets the user
+choose how much of the phone the daemon may use (`Eco` / `Balanced` / `Full`: `par`,
+`dbcache`, `maxconnections`, `maxmempool`, and `blocksonly=1` for Eco). The
+daemon, the package name, `targetSdk` 36 and the release signing are the same
+files and the same key as versionCode 22-25.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.1.0 (versionCode 26) |
+| Release APK | `pocketcore-v1.1.0-vc26.apk`, 8,511,639 bytes, SHA-256 `4bf7a8916e93fd1573841991f15136927e31c1478458a27451022cad8e49a388` |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; APK Signature Scheme v2, read back out of the published file) |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged, the same file as versionCode 22-25) |
+| Native alignment | ELF `LOAD` segments `Align 0x4000` (16 KB pages) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17, Kotlin 2.0.21 |
+| Lint | 0 errors, 23 warnings, 3 hints in `lintDebug` (`abortOnError = true`); none in a file this build added |
+| Unit tests | 393 passing in `testDebugUnitTest` (357 before this build) |
+| Play bundle | none - `alpha` keeps the versionCode 22 bundle that is in its 14-day private test |
+
+The release checks that ran were `:app:testDebugUnitTest` (393 tests, 0
+failures), `:app:lintDebug` (0 errors) and `:app:assembleRelease` with the
+existing release keystore, and `verify-english.py` reports nothing new (the
+Korean summary at the end of `PRIVACY.md` is the one intended exception,
+unchanged since versionCode 21). The published file was read back after upload,
+not taken on the release notes' word: its SHA-256 and size are the ones in the
+table; `aapt2 dump badging` reports `com.corejbh.pocketcore`, versionCode 26,
+versionName 1.1.0, minSdk 26 and targetSdk 36; `apksigner verify` reports APK
+Signature Scheme v2 and the release certificate digest above as the only signer;
+its `lib/arm64-v8a/libbitcoind.so` is 10,729,904 bytes and hashes to the
+versionCode 22 value; and `zipalign -c -P 16 4` passes.
+
+### What the guard is allowed to do
+
+**A pure machine, not a service feature.** `ThermalGuard` holds no clock, no
+lock and no Android type: a tick is `step(state, reading, facts)` and the
+controller sends the one command it returns through `RpcClient.setNetworkActive`.
+The temperature is the worse of the battery reading and
+`PowerManager.getCurrentThermalStatus`, read every five seconds from the sticky
+`ACTION_BATTERY_CHANGED` broadcast with a null receiver; a value the phone does
+not report is `UNKNOWN`, which holds the state - never a cool reading.
+
+**Ownership is derived, never flagged.** `ThermalFacts.userHold` is true when the
+node is the user's to run (`shouldRun` false, the Wi-Fi / charger policy paused
+it, the status is WAITING) or when the network is seen off while the guard's phase
+is not the one holding it off. That branch is decided before heat is looked at and
+forgets the phase, so a hot reading cannot produce a command on a node the guard
+does not own. A pause the guard made is recorded in settings so a process that
+starts next to a daemon that outlived it still knows the pause was its own, and
+the record is cleared when the daemon stops.
+
+**No chain figure anywhere.** The guard asks only whether the daemon is running,
+which is why it keeps working when initial block download ends and the
+background validation of an AssumeUTXO snapshot begins - the state in which a
+phone is hottest for longest.
+
+**The profile reaches the daemon through `bitcoin.conf`.** `Eco` writes
+`par=1`, `dbcache=64`, `maxconnections=4`, `maxmempool=20` and `blocksonly=1`;
+`Balanced` (the default, and the values earlier builds wrote) `par=4`,
+`dbcache=128`, `maxconnections=8`, `maxmempool=50`; `Full` `par=8`,
+`dbcache=256`, `maxconnections=12`, `maxmempool=100`. Changing the profile while a
+node runs restarts it, because that file is only read at start.
+
 ## versionCode 25 — bring the node card back
 
 Built on 2026-11-29 from `main` at `d3a9f6e` (tag `v1.0.3`). versionCode 24
