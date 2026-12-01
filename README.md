@@ -660,7 +660,7 @@ Only bionic base libraries are needed: `libm.so`, `libdl.so`, `libc.so`.
 # A release build needs the keystore (see "One signature for every release")
 ./gradlew :app:assembleRelease        # -> app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:bundleRelease          # -> app/build/outputs/bundle/release/app-release.aab
-./gradlew :app:testDebugUnitTest      # 538 tests: parsers, formatting, the pulse curve, the guard, the profiles and the two local servers
+./gradlew :app:testDebugUnitTest      # 543 tests: parsers, formatting, the pulse curve, the guard, the profiles and the two local servers
 ./gradlew :app:lintDebug :app:lintRelease
 python3 verify-english.py             # fails if any non-English text sneaks in
 ```
@@ -739,7 +739,7 @@ its own binary.
   cursor, an output's confirmed and mempool spend, and a broadcast posted to
   `POST /tx`. Setting
   `POCKETCORE_LIVE_BITCOIND=/path/to/bitcoind` makes
-  `./gradlew :app:testDebugUnitTest` run them beside the 538, and they are skipped
+  `./gradlew :app:testDebugUnitTest` run them beside the 543, and they are skipped
   without that variable. A wallet app reaching `127.0.0.1:50001` or
   `127.0.0.1:3000` on the phone is what a device install still has to show.
 

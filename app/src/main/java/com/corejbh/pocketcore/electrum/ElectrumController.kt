@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.corejbh.pocketcore.core.BitcoinNetwork
 import com.corejbh.pocketcore.core.Descriptors
+import com.corejbh.pocketcore.core.ListenerSlot
 import com.corejbh.pocketcore.core.NodeController
 import com.corejbh.pocketcore.core.NodeSettingsState
 import com.corejbh.pocketcore.core.NodeStatus
@@ -151,7 +152,19 @@ object ElectrumController {
      */
     internal fun sharedIndex(): ElectrumIndex = index
 
-    @Volatile private var server: ElectrumServer? = null
+    /**
+     * The Electrum listener; [ListenerSlot] decides who opens it and keeps it.
+     *
+     * [ensureServer] is called from two places - the state handler and the
+     * running session - and binding searches ports until one is free, so two
+     * binds interleaved would both pass the "no listener" check and the second
+     * would replace the first, leaving that socket listening with nothing
+     * holding it.
+     */
+    private val listener = ListenerSlot<ElectrumServer> { it.stop() }
+
+    private val server: ElectrumServer? get() = listener.current
+
     private var sessionJob: Job? = null
 
     /**
@@ -164,18 +177,6 @@ object ElectrumController {
      * it.
      */
     private val lifecycle = Mutex()
-
-    /**
-     * Serialises the listener itself, separately from [lifecycle].
-     *
-     * [ensureServer] is called from two places - the state handler and the
-     * running session - and binding tries ports until one is free, so two binds
-     * interleaved would both pass the "no listener" check and the second would
-     * replace [server], leaving the first socket listening with nothing holding
-     * it. Kept apart from [lifecycle] because the session calls it without
-     * holding that lock, and a single lock taken by both would deadlock.
-     */
-    private val listener = Mutex()
 
     /** The RPC port and network the current session was built for. */
     private var sessionKey: String? = null
@@ -442,12 +443,9 @@ object ElectrumController {
         index.clearBalances()
     }
 
-    /** Closes the TCP listener under [listener], so a bind cannot race it. */
+    /** Closes the TCP listener through its slot, so a bind cannot race it. */
     private suspend fun stopListener() {
-        listener.withLock {
-            server?.stop()
-            server = null
-        }
+        listener.close()
     }
 
     /**
@@ -611,15 +609,13 @@ object ElectrumController {
     private fun electrumSwitchOn(): Boolean =
         runCatching { NodeController.settings.state.value.electrumEnabled }.getOrDefault(false)
 
-    /** Binds the listener once per session, keeping the port the wallet was told. */
+    /** Opens the listener once per session, keeping the port the wallet was told. */
     private suspend fun ensureServer() {
-        listener.withLock {
-            val existing = server
-            if (existing != null && existing.port > 0) return
+        val open = listener.open {
             val candidate = ElectrumServer(protocol) { count ->
                 _state.update { it.copy(clients = count) }
             }
-            val port = try {
+            try {
                 candidate.start()
             } catch (error: Exception) {
                 // No free port is a failure of this build, not a permanent state: the
@@ -632,16 +628,16 @@ object ElectrumController {
                         error = "No free port was found for the Electrum server: ${error.message}"
                     )
                 }
-                return
+                return@open null
             }
-            server = candidate
-            _state.update {
-                it.copy(
-                    address = "${ElectrumServer.LOOPBACK}:$port",
-                    port = port,
-                    error = if (it.error?.startsWith("No free port") == true) null else it.error
-                )
-            }
+            candidate
+        } ?: return
+        _state.update {
+            it.copy(
+                address = "${ElectrumServer.LOOPBACK}:${open.port}",
+                port = open.port,
+                error = if (it.error?.startsWith("No free port") == true) null else it.error
+            )
         }
     }
 

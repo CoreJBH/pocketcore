@@ -2,6 +2,7 @@ package com.corejbh.pocketcore.esplora
 
 import android.content.Context
 import android.util.Log
+import com.corejbh.pocketcore.core.ListenerSlot
 import com.corejbh.pocketcore.core.NodeController
 import com.corejbh.pocketcore.core.NodeSettingsState
 import com.corejbh.pocketcore.electrum.ElectrumController
@@ -101,19 +102,21 @@ object EsploraController {
         networkProvider = { NodeController.settings.state.value.network }
     )
 
-    @Volatile private var server: EsploraServer? = null
+    /** The HTTP listener; [ListenerSlot] decides who opens it and keeps it. */
+    private val listener = ListenerSlot<EsploraServer> { it.stop() }
+
+    private val server: EsploraServer? get() = listener.current
+
     private var statusJob: Job? = null
 
     /**
-     * Serialises every decision about the listener.
+     * Serialises the decisions about the listener, so a start and a stop taken
+     * from two state emissions cannot interleave.
      *
      * Two state sources call in - the wallet session and the settings - and
-     * either can emit while the other is halfway through a bind. The bind is not
-     * instant (it tries 3000, 3001, ... until one is free), so two runs can both
-     * see "no listener yet", both bind, and the later assignment to [server] then
-     * drops the earlier socket with nothing holding it: a port that stays taken
-     * until the process ends. A lock around the whole decision makes each start
-     * or stop see the completed state of the one before it.
+     * either can emit while the other is halfway through its decision. The slot
+     * makes the bind itself atomic; this lock keeps a whole decision (read the
+     * phase, open or close, publish) from being split by the other one.
      */
     private val lifecycle = Mutex()
 
@@ -237,65 +240,54 @@ object EsploraController {
     }
 
     /**
-     * Binds the listener once per session, keeping the port the wallet was told.
+     * Opens the listener once per session, keeping the port the wallet was told.
      *
      * Called on every state emission from the wallet session - twice a second
-     * while the node runs - so it does nothing at all when the socket is already
-     * open, and it is the only place that turns a failed bind into something the
-     * card can show: a start that cannot find a free port in the window is an
-     * error with the reason, not a server that silently does not exist.
+     * while the node runs - so a listener that is already open is only republished
+     * to the card, and the only bind that can start is one taken while nothing is
+     * listening. [ListenerSlot] makes a second concurrent start wait for the
+     * first instead of binding a socket of its own, and it is the only place
+     * that turns a failed bind into something the card can show: a start that
+     * cannot find a free port in the window is an error with the reason, not a
+     * server that silently does not exist.
      */
     private suspend fun startServer(tipHeight: Long) {
-        val existing = server
-        if (existing != null && existing.port > 0) {
-            _state.update {
-                it.copy(
-                    phase = EsploraPhase.RUNNING,
-                    url = url(existing.port),
-                    port = existing.port,
-                    clients = existing.connectionCount,
-                    requests = existing.requestCount,
-                    tipHeight = tipHeight,
-                    detail = null,
-                    error = null
-                )
+        val open = listener.open {
+            val candidate = EsploraServer(EsploraRouter(runtime)) { count ->
+                _state.update { it.copy(clients = count) }
             }
-            return
-        }
-        val listener = EsploraServer(EsploraRouter(runtime)) { count ->
-            _state.update { it.copy(clients = count) }
-        }
-        val port = try {
-            listener.start()
-        } catch (error: Exception) {
-            Log.w(TAG, "Esplora listener did not start: ${error.message}")
-            _state.update {
-                it.copy(
-                    phase = EsploraPhase.ERROR,
-                    url = "",
-                    port = 0,
-                    error = "No free port was found for the Esplora server: ${error.message ?: "bind failed"}"
-                )
+            try {
+                candidate.start()
+            } catch (error: Exception) {
+                Log.w(TAG, "Esplora listener did not start: ${error.message}")
+                _state.update {
+                    it.copy(
+                        phase = EsploraPhase.ERROR,
+                        url = "",
+                        port = 0,
+                        error = "No free port was found for the Esplora server: ${error.message ?: "bind failed"}"
+                    )
+                }
+                return@open null
             }
-            return
-        }
-        server = listener
+            candidate
+        } ?: return
         _state.update {
             it.copy(
                 phase = EsploraPhase.RUNNING,
-                url = url(port),
-                port = port,
-                clients = listener.connectionCount,
+                url = url(open.port),
+                port = open.port,
+                clients = open.connectionCount,
+                requests = open.requestCount,
+                tipHeight = tipHeight,
                 detail = null,
-                error = null,
-                tipHeight = tipHeight
+                error = null
             )
         }
     }
 
     private suspend fun stopServer() {
-        server?.stop()
-        server = null
+        listener.close()
     }
 
     private fun url(port: Int): String = "http://${EsploraServer.LOOPBACK}:$port"
