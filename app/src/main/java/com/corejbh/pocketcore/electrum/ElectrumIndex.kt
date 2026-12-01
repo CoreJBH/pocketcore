@@ -417,10 +417,29 @@ class ElectrumIndex {
     }
 
     fun summary(): Summary = synchronized(lock) {
+        // The balance the screen shows is the same one a wallet is given: coins
+        // the mempool has already spent are not part of it, and coins the mempool
+        // created are. Summing the confirmed map alone reported a balance that
+        // ignored a payment already in flight - and an output the wallet had just
+        // spent still counted until its block arrived.
+        var satoshis = 0L
+        var utxoCount = 0
+        for (utxo in confirmed.values) {
+            if (mempoolSpends.containsKey(utxo.outpoint)) continue
+            satoshis += utxo.satoshis
+            utxoCount++
+        }
+        for (entry in mempool.values) {
+            for (utxo in entry.outputs) {
+                if (mempoolSpends.containsKey(utxo.outpoint)) continue
+                satoshis += utxo.satoshis
+                utxoCount++
+            }
+        }
         Summary(
             scriptCount = owners.size,
-            utxoCount = confirmed.size + mempool.values.sumOf { it.outputs.size },
-            satoshis = confirmed.values.sumOf { it.satoshis },
+            utxoCount = utxoCount,
+            satoshis = satoshis,
             mempoolCount = mempool.size,
             tipHeight = tipHeight,
             scanHeight = scanHeight,

@@ -267,6 +267,13 @@ class ElectrumServer(
                         val text = if (result == JSONObject.NULL) null else result as? String
                         subscriptions[scripthash] = text ?: ""
                     }
+                    // An unsubscribe ends this connection's interest in the
+                    // script. The protocol answers `true`; dropping the entry is
+                    // what makes it true - the notification loop compares against
+                    // the subscriptions it holds.
+                    protocol.unsubscribedScripthash(method, params)?.let { dropped ->
+                        subscriptions.remove(dropped)
+                    }
                     write(resultResponse(id, result))
                 } catch (error: ElectrumError) {
                     write(errorResponse(id, error.code, error.message.orEmpty()))

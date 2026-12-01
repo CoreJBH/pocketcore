@@ -141,6 +141,39 @@ class ElectrumIndexTest {
     }
 
     @Test
+    fun `the summary counts what is unconfirmed the way a balance does`() {
+        val index = index()
+        index.applyScan(
+            listOf(
+                utxo("a1", 0, scriptA, hashA, 100_000, 100),
+                utxo("a2", 1, scriptA, hashA, 25_000, 101)
+            ),
+            101,
+            1L
+        )
+        // Nothing in flight: the summary is the confirmed set.
+        assertEquals(125_000L, index.summary().satoshis)
+        assertEquals(2, index.summary().utxoCount)
+
+        // One coin is spent in the mempool and a new one is created: the card has
+        // to show the same figure a wallet's own balance query would.
+        val spend = ElectrumTx(
+            txid = "m1",
+            inputs = listOf(ElectrumTxInput("a1", 0)),
+            outputs = listOf(ElectrumTxOutput(0, 90_000, scriptB))
+        )
+        index.applyMempool(spend, 1_000L)
+
+        val summary = index.summary()
+        // What the wallet holds now: the coin that was not spent (25,000) and the
+        // change the mempool transaction created (90,000). The 100,000 that left
+        // is not subtracted again - it is simply no longer held.
+        assertEquals(115_000L, summary.satoshis)
+        assertEquals(2, summary.utxoCount)
+        assertEquals(1, summary.mempoolCount)
+    }
+
+    @Test
     fun `a transaction that is mined after being in the mempool is counted once`() {
         val index = index()
         index.applyScan(listOf(utxo("a1", 0, scriptA, hashA, 100_000, 100)), 100, 1L)

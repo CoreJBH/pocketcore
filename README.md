@@ -153,6 +153,17 @@ Every figure on these screens is an RPC answer from the phone's own node.
   UTXO balance & new activity; pre-snapshot history unavailable`; header
   checkpoints and `transaction.id_from_pos` are refused with a written reason
   instead of an empty answer.
+- **An Esplora server for the wallets that speak HTTP.** A second `Esplora server`
+  switch in SETTINGS binds `http://127.0.0.1:3000` (3000-3010, loopback only) and
+  answers the same wallet session over Esplora's JSON API: tip height and hash,
+  blocks and headers, transactions with their status and Merkle proofs, address
+  and scripthash UTXOs and history, fee estimates, and `POST /tx` broadcast, plus
+  a plain-text index at `/` that lists them. One `scantxoutset` walk fills the
+  index both local servers answer from, so a wallet on either protocol sees the
+  same coins; each listener closes its socket when its switch goes off or the
+  node stops. A pruned node says what it cannot answer: a pruned block is
+  described by its header, and a transaction whose block was pruned is a 404 with
+  the reason rather than an empty answer.
 - **Live dashboard from RPC.** Block height and header height, sync percentage,
   chain state, peers in/out, mempool transaction count and memory, pruned chain
   size and prune height, uptime, difficulty, subversion, best block hash.
@@ -646,7 +657,7 @@ Only bionic base libraries are needed: `libm.so`, `libdl.so`, `libc.so`.
 # A release build needs the keystore (see "One signature for every release")
 ./gradlew :app:assembleRelease        # -> app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:bundleRelease          # -> app/build/outputs/bundle/release/app-release.aab
-./gradlew :app:testDebugUnitTest      # 476 tests: parsers, formatting, the pulse curve, the guard, the profiles and the Electrum server
+./gradlew :app:testDebugUnitTest      # 531 tests: parsers, formatting, the pulse curve, the guard, the profiles and the two local servers
 ./gradlew :app:lintDebug :app:lintRelease
 python3 verify-english.py             # fails if any non-English text sneaks in
 ```
@@ -709,17 +720,23 @@ its own binary.
 - The Electrum server is unauthenticated, as an Electrum server is: any app on
   the phone can ask whether a scripthash it already guessed is watched, and read
   that script's balance. The watched set itself cannot be enumerated, so the
-  exposure is a yes/no about an address somebody already had.
+  exposure is a yes/no about an address somebody already had. The Esplora server
+  is the same trade on HTTP, on loopback as well: it has no authentication, and
+  the only thing standing between another app on the phone and this node's chain
+  data is that it must already know the scripthash or txid it asks about.
 - The server has no history to give before a pruned node's prune horizon, and it
   says so rather than answering with an empty history; a reorganisation below the
   tip is not followed while a session runs, and a restart or a rescan rebuilds
   the index from the node's current state.
-- The unit tests run on the JVM, but the Electrum path was also run against a
-  real desktop Bitcoin Core 32.1.0 on regtest, three tests through the same code
-  and a real socket: `POCKETCORE_LIVE_BITCOIND=/path/to/bitcoin-32.1/bin/bitcoind
-  ./gradlew :app:testDebugUnitTest` runs those three beside the 476, and they are
-  skipped without that variable. A wallet app reaching `127.0.0.1:50001` on the
-  phone is what a device install still has to show.
+- The unit tests run on the JVM, but both local servers were also run against a
+  real desktop Bitcoin Core on regtest: the Electrum path through the same code
+  and a real socket, and the Esplora path through real HTTP requests - tip,
+  blocks, a transaction with its Merkle proof rebuilt to the header's root, the
+  wallet's UTXOs and a broadcast posted to `POST /tx`. Setting
+  `POCKETCORE_LIVE_BITCOIND=/path/to/bitcoind` makes
+  `./gradlew :app:testDebugUnitTest` run them beside the 531, and they are skipped
+  without that variable. A wallet app reaching `127.0.0.1:50001` or
+  `127.0.0.1:3000` on the phone is what a device install still has to show.
 
 ## Contributors
 

@@ -61,7 +61,16 @@ class ElectrumRuntime(
     private var tipCache: ElectrumTip? = null
     private var tipCachedAt = 0L
 
-    /** txids whose mempool transaction this server has already looked at. */
+    /**
+     * txids whose mempool transaction this server has already looked at.
+     *
+     * Written by the tracking loop ([syncMempool]) and by a broadcast, which runs
+     * on a connection's coroutine: the two genuinely overlap, so every access goes
+     * through [mempoolLock]. An unsynchronized `LinkedHashSet` corrupted by two
+     * writers can lose entries (a transaction is then re-read every pass) or, on
+     * a resize, throw where a wallet's broadcast is being answered.
+     */
+    private val mempoolLock = Any()
     private val scannedMempool = LinkedHashSet<String>()
 
     private fun client(): RpcClient =
@@ -194,7 +203,7 @@ class ElectrumRuntime(
         runCatching {
             val raw = client.rawTransactionHex(txid)
             ElectrumBlock.transaction(raw)?.let { index.applyMempool(it, null) }
-            scannedMempool.add(txid)
+            markScanned(txid)
         }
         return txid
     }
@@ -593,13 +602,23 @@ class ElectrumRuntime(
         var spent = 0
         for (txid in ids) {
             if (spent >= budget) break
-            if (index.isMempoolTxid(txid) || scannedMempool.contains(txid)) continue
-            scannedMempool.add(txid)
+            if (index.isMempoolTxid(txid) || alreadyScanned(txid)) continue
+            markScanned(txid)
             spent++
             applyMempoolTxid(client, txid)?.let { changed.addAll(it) }
         }
-        if (scannedMempool.size > MAX_SCANNED_MEMORY) scannedMempool.clear()
         return changed
+    }
+
+    /** True when this pass has already looked at [txid]; safe across threads. */
+    private fun alreadyScanned(txid: String): Boolean = synchronized(mempoolLock) { scannedMempool.contains(txid) }
+
+    /** Remembers a txid, starting the set over when it has grown past its ceiling. */
+    private fun markScanned(txid: String) {
+        synchronized(mempoolLock) {
+            scannedMempool.add(txid)
+            if (scannedMempool.size > MAX_SCANNED_MEMORY) scannedMempool.clear()
+        }
     }
 
     /** Fetches one mempool transaction, applies it, and returns the changed scripts. */
@@ -611,7 +630,7 @@ class ElectrumRuntime(
 
     /** Forgets the mempool bookkeeping when the node restarts. */
     fun resetMempoolScan() {
-        scannedMempool.clear()
+        synchronized(mempoolLock) { scannedMempool.clear() }
         tipCache = null
         tipCachedAt = 0L
         genesisCache = null

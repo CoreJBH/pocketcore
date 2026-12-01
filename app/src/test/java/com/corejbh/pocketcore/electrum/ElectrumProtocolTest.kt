@@ -276,6 +276,25 @@ class ElectrumProtocolTest {
     }
 
     @Test
+    fun `an unsubscribe call is recognised so the connection can drop it`() {
+        val params = JSONArray().put(scripthash)
+        assertEquals(scripthash, protocol.unsubscribedScripthash("blockchain.scripthash.unsubscribe", params))
+        assertNull(protocol.unsubscribedScripthash("blockchain.scripthash.subscribe", params))
+        assertEquals(true, call("blockchain.scripthash.unsubscribe", scripthash))
+    }
+
+    @Test
+    fun `an unsubscribe with a malformed scripthash is an invalid params error`() = runBlocking {
+        val failure = try {
+            protocol.handle("blockchain.scripthash.unsubscribe", JSONArray().put("zz"))
+            null
+        } catch (error: ElectrumError) {
+            error
+        }
+        assertEquals(ElectrumError.INVALID_PARAMS, failure?.code)
+    }
+
+    @Test
     fun `the status asked for a notification is the same one a subscribe returns`() = runBlocking {
         assertEquals(protocol.statusOf(scripthash), call("blockchain.scripthash.subscribe", scripthash))
     }

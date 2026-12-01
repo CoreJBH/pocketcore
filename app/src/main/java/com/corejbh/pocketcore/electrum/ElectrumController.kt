@@ -114,12 +114,6 @@ object ElectrumController {
     /** How long to wait for the node's settings before reading the wallet list. */
     private const val SETTINGS_WAIT_MS = 20_000L
 
-    /** How long a failed build waits before it is tried again on its own. */
-    private const val RETRY_AFTER_MS = 60_000L
-
-    /** How many builds may fail in a row before only the user restarts them. */
-    private const val MAX_AUTO_RETRIES = 3
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _state = MutableStateFlow(ElectrumState())
@@ -143,6 +137,18 @@ object ElectrumController {
     )
     private val protocol = ElectrumProtocol(runtime)
 
+    /**
+     * The index the local servers answer from.
+     *
+     * The Esplora server ([com.corejbh.pocketcore.esplora.EsploraController]) is
+     * a second front on this one session: it reads the same [ElectrumIndex], so
+     * the UTXO scan, the block following and the mempool pass happen once for
+     * both protocols. Handing out the object rather than a copy is deliberate -
+     * a copy would have to be filled by a second scan, and Bitcoin Core refuses
+     * two `scantxoutset` walks at the same time.
+     */
+    internal fun sharedIndex(): ElectrumIndex = index
+
     @Volatile private var server: ElectrumServer? = null
     private var sessionJob: Job? = null
 
@@ -152,9 +158,16 @@ object ElectrumController {
     /** Identifies the descriptor set the running index was built for. */
     @Volatile private var sessionFingerprint: String = ""
 
-    /** When a build last ended in an error, and how many have failed in a row. */
-    @Volatile private var failedAt: Long = 0L
-    @Volatile private var failures: Int = 0
+    /**
+     * When a build that ended in an error may be tried again by itself.
+     *
+     * It counts failures from every way a session can fail, not only from an
+     * exception: a UTXO scan that reports an error and a listener that finds no
+     * free port both leave the session in ERROR without throwing, and both used
+     * to be retried on the next state emission - twice a second, each attempt a
+     * full scan of the chainstate.
+     */
+    private val retry = RetryPolicy()
 
     /** Called from [NodeController.init], on the main thread but doing nothing there. */
     fun attach(context: Context) {
@@ -226,6 +239,9 @@ object ElectrumController {
             )
             wallets = wallets + wallet
             persistWallets()
+            // A new wallet is a new build, so a count of failures from the old one
+            // no longer describes it.
+            retry.recordSuccess()
             publish()
             _state.update { it.copy(message = "Wallet registered") }
             // A running session has to pick the new wallet up: its addresses have
@@ -242,6 +258,7 @@ object ElectrumController {
             if (wallets.size == before) return@launch
             walletErrors = walletErrors - id
             persistWallets()
+            retry.recordSuccess()
             // The removed wallet's scripts are no longer watched: its coins and
             // its history leave the index with it, so a balance cannot outlive
             // the row that showed it.
@@ -254,7 +271,7 @@ object ElectrumController {
 
     /** Runs the whole build again: descriptors, addresses, scan. */
     fun rescan() {
-        failures = 0
+        retry.recordSuccess()
         if (sessionJob?.isActive == true) {
             restartSession("Scanning again")
         } else {
@@ -270,8 +287,13 @@ object ElectrumController {
 
     private fun onNodeState(nodeState: NodeUiState) {
         val settings = runCatching { NodeController.settings.state.value }.getOrNull() ?: NodeSettingsState()
-        val enabled = settings.electrumEnabled
-        if (!enabled) {
+        // Two switches sit on this one session. The Electrum listener answers an
+        // Electrum client; the Esplora listener (owned by EsploraController)
+        // answers HTTP. Both read the index this class builds, so the session is
+        // built while either is on - and torn down only when neither is.
+        val electrumEnabled = settings.electrumEnabled
+        val serving = electrumEnabled || settings.esploraEnabled
+        if (!serving) {
             stopSession()
             _state.update {
                 it.copy(
@@ -289,7 +311,7 @@ object ElectrumController {
             }
             return
         }
-        _state.update { it.copy(enabled = true) }
+        _state.update { it.copy(enabled = electrumEnabled) }
         val problem = when {
             nodeState.status != NodeStatus.RUNNING -> "Waiting for the node"
             nodeState.blockchain?.initialBlockDownload == true -> "Waiting for the node to finish syncing"
@@ -311,10 +333,25 @@ object ElectrumController {
         }
         val key = "${nodeState.effectiveRpcPort}/${settings.network.name}"
         if (sessionJob?.isActive == true) {
-            if (sessionKey == key) return
-            // A different port or another chain: the old session's client and
-            // index describe a node that is gone.
-            stopSession()
+            if (sessionKey != key) {
+                // A different port or another chain: the old session's client and
+                // index describe a node that is gone.
+                stopSession()
+            } else {
+                // The session keeps running for whichever server is on; only the
+                // Electrum listener follows its own switch.
+                if (electrumEnabled) {
+                    // A listener that could not bind is a failure like any other:
+                    // it waits for the backoff instead of being retried on every
+                    // state emission.
+                    if (_state.value.phase != ElectrumPhase.ERROR || retry.allowed()) ensureServer()
+                } else {
+                    server?.stop()
+                    server = null
+                    publish()
+                }
+                return
+            }
         }
         if (_state.value.phase == ElectrumPhase.ERROR && !retryAllowed()) return
         startSession(key, settings.network)
@@ -325,23 +362,18 @@ object ElectrumController {
      *
      * Every state emission - twice a second while the node runs - would otherwise
      * start another build, and a build that fails the same way (a descriptor the
-     * node will not read, a scan that cannot run) would become a loop that holds
-     * the node and burns battery. The build is retried after [RETRY_AFTER_MS], at
-     * most [MAX_AUTO_RETRIES] times, and immediately when the user asks for it
-     * with RESCAN or changes the wallet list.
+     * node will not read, a scan that cannot run, a port that cannot be bound)
+     * would become a loop that holds the node and burns battery. [RetryPolicy]
+     * decides; RESCAN and a change to the wallet list clear the count.
      */
-    private fun retryAllowed(): Boolean {
-        if (failures == 0) return true
-        if (failures > MAX_AUTO_RETRIES) return false
-        return System.currentTimeMillis() - failedAt >= RETRY_AFTER_MS
-    }
+    private fun retryAllowed(): Boolean = retry.allowed()
 
     // --- Session -----------------------------------------------------------
 
     private fun startSession(key: String, network: BitcoinNetwork) {
         sessionJob?.cancel()
         sessionKey = key
-        if (_state.value.phase != ElectrumPhase.ERROR) failures = 0
+        if (_state.value.phase != ElectrumPhase.ERROR) retry.recordSuccess()
         sessionJob = scope.launch {
             try {
                 runSession(network)
@@ -349,8 +381,7 @@ object ElectrumController {
                 throw error
             } catch (error: Exception) {
                 Log.w(TAG, "Electrum session ended: ${error.message}")
-                failedAt = System.currentTimeMillis()
-                failures++
+                retry.recordFailure()
                 _state.update {
                     it.copy(
                         phase = ElectrumPhase.ERROR,
@@ -400,8 +431,13 @@ object ElectrumController {
         }
         runtime.resetMempoolScan()
         index.clearBalances()
-        ensureServer()
-        if (server?.port == null || server?.port == 0) return
+        // The index is worth building even with the Electrum listener off: the
+        // Esplora server answers from it too. Only the listener that belongs to
+        // this switch is opened here.
+        if (electrumSwitchOn()) {
+            ensureServer()
+            if ((server?.port ?: 0) == 0) return
+        }
 
         val prepared = runtime.prepare(wallets)
         walletErrors = prepared.filter { it.error != null }.associate { it.wallet.id to it.error!! }
@@ -416,6 +452,7 @@ object ElectrumController {
         publish()
 
         if (paths.isEmpty()) {
+            retry.recordSuccess()
             _state.update {
                 it.copy(
                     phase = ElectrumPhase.RUNNING,
@@ -432,6 +469,7 @@ object ElectrumController {
         // blocks mined since it was written are read in a second or two, while
         // the scan is minutes of the node's time and the phone's battery.
         if (restoreIndex(network, sessionFingerprint)) {
+            retry.recordSuccess()
             val tip = index.tip().first
             _state.update {
                 it.copy(
@@ -461,6 +499,10 @@ object ElectrumController {
             _state.update { it.copy(progress = fraction) }
         }
         if (outcome.error != null) {
+            // A scan that reports a failure is the most expensive way to fail:
+            // count it, so the next attempt waits instead of walking the chain
+            // state again on the following state emission.
+            retry.recordFailure()
             _state.update { it.copy(phase = ElectrumPhase.ERROR, error = outcome.error, progress = 0.0) }
             return
         }
@@ -481,7 +523,7 @@ object ElectrumController {
         val all = index.allScripthashes()
         server?.notifyScripthashes(all)
         server?.notifyHeaders()
-        failures = 0
+        retry.recordSuccess()
         _state.update {
             it.copy(
                 phase = ElectrumPhase.RUNNING,
@@ -526,6 +568,10 @@ object ElectrumController {
         }
     }
 
+    /** The Electrum switch on its own, which decides whether the TCP listener opens. */
+    private fun electrumSwitchOn(): Boolean =
+        runCatching { NodeController.settings.state.value.electrumEnabled }.getOrDefault(false)
+
     /** Binds the listener once per session, keeping the port the wallet was told. */
     private fun ensureServer() {
         val existing = server
@@ -536,6 +582,10 @@ object ElectrumController {
         val port = try {
             listener.start()
         } catch (error: Exception) {
+            // No free port is a failure of this build, not a permanent state: the
+            // count is what keeps the next state emission from trying to bind
+            // again immediately.
+            retry.recordFailure()
             _state.update {
                 it.copy(
                     phase = ElectrumPhase.ERROR,

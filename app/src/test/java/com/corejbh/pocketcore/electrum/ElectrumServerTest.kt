@@ -204,6 +204,27 @@ class ElectrumServerTest {
     }
 
     @Test
+    fun `an unsubscribe stops the notifications for that script`() {
+        val port = freePort()
+        server = ElectrumServer(ElectrumProtocol(backend))
+        server!!.start(preferredPort = port)
+        connect(port)
+
+        send("""{"id":1,"method":"blockchain.scripthash.subscribe","params":["$scripthash"]}""")
+        assertEquals("status-1", readLine().getString("result"))
+
+        send("""{"id":2,"method":"blockchain.scripthash.unsubscribe","params":["$scripthash"]}""")
+        assertEquals(true, readLine().getBoolean("result"))
+
+        // A change after the unsubscribe must not reach this connection: the next
+        // line read is the answer to the request that follows, not a notification.
+        backend.currentStatus = "status-2"
+        server!!.notifyScripthashes(setOf(scripthash))
+        send("""{"id":3,"method":"server.ping","params":[]}""")
+        assertEquals(3, readLine().getInt("id"))
+    }
+
+    @Test
     fun `a headers subscription is answered with the tip`() {
         val port = freePort()
         server = ElectrumServer(ElectrumProtocol(backend))

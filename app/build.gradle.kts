@@ -396,8 +396,7 @@ android {
         // any Electrum server; what they ask about is the public descriptor the
         // user registered - xpub, ypub, zpub or a full one - expanded by the
         // node's own deriveaddresses, so the scripts the server watches are
-        // exactly the ones scantxoutset finds coins for.
-        //
+        // exactly the ones scantxoutset finds coins for.        //
         // The balances and unspent outputs are the current UTXO set, found by one
         // scantxoutset walk over every registered descriptor at once; new blocks
         // (parsed from their raw bytes) and mempool spends (gettxspendingprevout,
@@ -413,8 +412,32 @@ android {
         // the address the user copied keeps working next time. versionName moves
         // to 1.2.0; the daemon, the package, the data directory and the signing
         // are unchanged.
-        versionCode = 27
-        versionName = "1.2.0"
+        // versionCode 28: the same wallets, over HTTP. A local Esplora server
+        // listens on 127.0.0.1:3000 (3001-3010 when that is taken) for wallets
+        // that speak Esplora instead of Electrum - ldk-node and the lightning
+        // wallets built on it - and answers /blocks/tip/*, /block-height/{h},
+        // /block/{hash}, /block/{hash}/header|raw|txids, /tx/{txid} and its
+        // hex/raw/status/merkle-proof forms, POST /tx, /address/{addr}/txs|utxo,
+        // /scripthash/{hash}/txs|utxo and /fee-estimates. It is a second front on
+        // the wallet session the Electrum server already runs, so the UTXO scan,
+        // the block following and the mempool pass happen once: one ElectrumIndex
+        // is shared, and either switch keeps the session alive while its own
+        // listener follows its own switch. Amounts are satoshis, bits is a number
+        // and a pruned block is answered from its header with size, weight and
+        // tx_count null rather than zero; a transaction whose block was pruned is
+        // a 404 that says so. Every listener closes its socket and its clients on
+        // stop, so the port is free again for the next start.
+        //
+        // The review of 1.2.0 is folded in with it: a wallet session that fails in
+        // the scan or on a port now counts the failure and waits 60 seconds (at
+        // most three times in a row) instead of re-walking the UTXO set on every
+        // state emission; the mempool bookkeeping a broadcast shares with the
+        // tracking loop is synchronized; `blockchain.scripthash.unsubscribe`
+        // actually drops the subscription, and the Electrum card's balance counts
+        // what the mempool has spent and created. versionName moves to 1.3.0; the
+        // daemon, the package, the data directory and the signing are unchanged.
+        versionCode = 28
+        versionName = "1.3.0"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary().

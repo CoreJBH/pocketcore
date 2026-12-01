@@ -218,6 +218,18 @@ class RpcClient(
         call("getblock", listOf(hash, 2), timeoutMs = 60_000).asObject()
 
     /**
+     * A block with its transaction ids but not their bodies (verbosity 1).
+     *
+     * This is the form the Esplora server answers `/block/{hash}` and
+     * `/block/{hash}/txids` from: it carries the identity and the measurements of
+     * the block (`size`, `weight`, `nTx`, the merkle root) without the megabytes
+     * of transaction JSON a phone would have to tokenize for a number it only
+     * counts.
+     */
+    suspend fun blockVerbose(hash: String): JSONObject =
+        call("getblock", listOf(hash, 1), timeoutMs = 60_000).asObject()
+
+    /**
      * A transaction with its inputs expanded (verbosity 2, [rawTransactionParams]).
      */
     suspend fun rawTransaction(txid: String, blockHash: String? = null): JSONObject =

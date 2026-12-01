@@ -118,7 +118,7 @@ class ElectrumProtocol(private val backend: ElectrumBackend) {
         "blockchain.block.header" -> blockHeader(params)
         "blockchain.block.headers" -> blockHeaders(params)
         "blockchain.scripthash.subscribe" -> scripthashStatus(params)
-        "blockchain.scripthash.unsubscribe" -> true
+        "blockchain.scripthash.unsubscribe" -> scripthashUnsubscribe(params)
         "blockchain.scripthash.get_history" -> scripthashHistory(params)
         "blockchain.scripthash.get_balance" -> scripthashBalance(params)
         "blockchain.scripthash.listunspent" -> scripthashUnspent(params)
@@ -139,6 +139,20 @@ class ElectrumProtocol(private val backend: ElectrumBackend) {
     /** The scripthash a request subscribes to, or null for every other method. */
     fun subscribedScripthash(method: String, params: JSONArray): String? {
         if (method != "blockchain.scripthash.subscribe") return null
+        return params.optString(0, "").takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * The scripthash a request unsubscribes from, or null for every other method.
+     *
+     * The subscription itself lives on the connection ([ElectrumServer]), because
+     * two wallets on two sockets subscribe independently: the protocol layer can
+     * only say which script the call names, and the connection drops it from its
+     * own table. Without that, a wallet that unsubscribed kept receiving
+     * notifications for a script it had stopped watching.
+     */
+    fun unsubscribedScripthash(method: String, params: JSONArray): String? {
+        if (method != "blockchain.scripthash.unsubscribe") return null
         return params.optString(0, "").takeIf { it.isNotEmpty() }
     }
 
@@ -234,6 +248,21 @@ class ElectrumProtocol(private val backend: ElectrumBackend) {
         // asking about an address from a wallet it has not finished restoring.
         // The honest answer is "no history", which is null.
         return backend.status(scripthash) ?: JSONObject.NULL
+    }
+
+    /**
+     * The protocol's answer to `blockchain.scripthash.unsubscribe`.
+     *
+     * Electrum answers `true` when the script was subscribed and `false` when it
+     * was not. Whether this connection was subscribed is known by the connection,
+     * not here, so the value is `true` after a valid request and the connection
+     * removes the entry; a client that unsubscribed from something it had not
+     * subscribed to is not told otherwise, because the outcome it asked for - not
+     * being notified - is what it gets either way.
+     */
+    private fun scripthashUnsubscribe(params: JSONArray): Boolean {
+        requireScripthash(params)
+        return true
     }
 
     private suspend fun scripthashHistory(params: JSONArray): JSONArray {

@@ -85,7 +85,16 @@ data class NodeSettingsState(
      * in the sealed store like the watch-only descriptor: it is still the
      * address set of somebody's wallet.
      */
-    val electrumWallets: String = ""
+    val electrumWallets: String = "",
+    /**
+     * The local Esplora (HTTP) server's switch.
+     *
+     * A second front on the same wallet session: `ldk-node` and wallets that
+     * speak Esplora read this node at `http://127.0.0.1:3000` while it is on.
+     * Off by default for the same reason the Electrum switch is: a port opened
+     * without being asked is a service nobody is watching.
+     */
+    val esploraEnabled: Boolean = false
 )
 
 /**
@@ -174,7 +183,8 @@ class NodeSettings(context: Context) {
             descriptorInput = secrets.read(KEY_DESCRIPTOR_INPUT) ?: "",
             descriptorNormalized = secrets.read(KEY_DESCRIPTOR_NORMALIZED),
             electrumEnabled = prefs.getBoolean(KEY_ELECTRUM_ENABLED, false),
-            electrumWallets = secrets.read(KEY_ELECTRUM_WALLETS) ?: ""
+            electrumWallets = secrets.read(KEY_ELECTRUM_WALLETS) ?: "",
+            esploraEnabled = prefs.getBoolean(KEY_ESPLORA_ENABLED, false)
         )
     }
 
@@ -276,6 +286,9 @@ class NodeSettings(context: Context) {
 
     suspend fun setElectrumEnabled(value: Boolean) = edit { putBoolean(KEY_ELECTRUM_ENABLED, value) }
 
+    /** The Esplora server's switch. Nothing else about it is persisted. */
+    suspend fun setEsploraEnabled(value: Boolean) = edit { putBoolean(KEY_ESPLORA_ENABLED, value) }
+
     /**
      * Stores the Electrum wallet list.
      *
@@ -341,6 +354,7 @@ class NodeSettings(context: Context) {
         private const val KEY_DESCRIPTOR_NORMALIZED = "descriptor_normalized"
         private const val KEY_ELECTRUM_ENABLED = "electrum_enabled"
         private const val KEY_ELECTRUM_WALLETS = "electrum_wallets"
+        private const val KEY_ESPLORA_ENABLED = "esplora_enabled"
 
         private const val ALPHABET =
             "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"

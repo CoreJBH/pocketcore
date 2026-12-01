@@ -1,0 +1,376 @@
+package com.corejbh.pocketcore.esplora
+
+import com.corejbh.pocketcore.BuildConfig
+import com.corejbh.pocketcore.core.BitcoinNetwork
+import com.corejbh.pocketcore.core.RpcClient
+import com.corejbh.pocketcore.core.RpcException
+import com.corejbh.pocketcore.electrum.ElectrumBlock
+import com.corejbh.pocketcore.electrum.ElectrumHistoryEntry
+import com.corejbh.pocketcore.electrum.ElectrumIndex
+import com.corejbh.pocketcore.electrum.ElectrumMerkle
+import com.corejbh.pocketcore.electrum.ElectrumScripts
+import org.json.JSONObject
+
+/**
+ * The part of the Esplora server that talks to the node.
+ *
+ * [EsploraRouter] turns URLs into questions; this class answers them from the
+ * same two places the Electrum server does:
+ *
+ *  - **The node, over RPC**, through [rpcProvider] - `NodeController.client()`,
+ *    which is bound to the port and the credentials of the daemon this app
+ *    started. Nothing here names a port: a node that moved to 8335 because 8332
+ *    was taken is reached exactly as the rest of the app reaches it.
+ *  - **The wallet index**, the [ElectrumIndex] the local Electrum server fills.
+ *    It is the same object, not a copy: the UTXO scan that finds a wallet's coins
+ *    ran once for both servers, and a block or a mempool transaction either of
+ *    them followed is visible to both. Two servers, one view of the wallet.
+ *
+ * What that means for a pruned node is stated wherever it can be seen: UTXOs and
+ * balances are complete (the scan is the UTXO set), blocks from the prune horizon
+ * up are complete, a header is always available, and a transaction whose block
+ * was pruned is answered with a 404 that says so instead of an empty answer.
+ */
+class EsploraRuntime(
+    private val index: ElectrumIndex,
+    private val rpcProvider: () -> RpcClient?,
+    private val networkProvider: () -> BitcoinNetwork
+) : EsploraBackend {
+
+    override val serverVersion: String get() = "PocketCore ${BuildConfig.VERSION_NAME}"
+
+    override fun indexReady(): Boolean = index.isReady()
+
+    override val indexNote: String
+        get() = "The local wallet index is still being built: the UTXO scan has not finished. " +
+            "Ask again once the Esplora card says LISTENING."
+
+    /** The tip is read once per second at most; a wallet polls it far more often. */
+    private val tipLock = Any()
+    private var tipCache: Pair<Long, String>? = null
+    private var tipCachedAt = 0L
+
+    /**
+     * Block hash -> (height, time), for the status objects every UTXO carries.
+     *
+     * A height's block never changes except in a reorganisation, and a reorg
+     * replaces the hash at that height rather than the header this map was built
+     * from; the cache is bounded so a chain that moves cannot grow it without
+     * limit.
+     */
+    private val blockMeta = object : LinkedHashMap<String, Pair<Long, Long>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, Long>>) = size > 256
+    }
+
+    private fun client(): RpcClient =
+        rpcProvider() ?: throw EsploraFailure.unavailable("The node is not running.")
+
+    // --- Chain --------------------------------------------------------------
+
+    private suspend fun currentTip(): Pair<Long, String>? {
+        val now = System.currentTimeMillis()
+        synchronized(tipLock) {
+            tipCache?.let { cached -> if (now - tipCachedAt < TIP_CACHE_MS) return cached }
+        }
+        val client = rpcProvider() ?: return null
+        val info = runCatching { client.blockchainInfo() }.getOrNull() ?: return null
+        val tip = info.blocks to info.bestBlockHash
+        synchronized(tipLock) {
+            tipCache = tip
+            tipCachedAt = now
+        }
+        return tip
+    }
+
+    override suspend fun tipHeight(): Long? = currentTip()?.first
+
+    override suspend fun tipHash(): String? = currentTip()?.second
+
+    override suspend fun blockHashAt(height: Long): String {
+        val client = client()
+        return try {
+            client.blockHash(height)
+        } catch (error: RpcException) {
+            throw EsploraFailure.notFound(
+                "The chain this node runs has no block at height $height: ${error.message ?: "out of range"}."
+            )
+        }
+    }
+
+    override suspend fun block(hash: String): JSONObject {
+        val client = client()
+        return try {
+            EsploraBlockJson.fromBlock(client.blockVerbose(hash))
+        } catch (error: RpcException) {
+            // A pruned block still has a header and a block index entry: what is
+            // gone is the bytes, so the identity of the block can still be told.
+            val header = runCatching { client.blockHeader(hash) }.getOrNull()
+                ?: throw EsploraFailure.notFound(describeMissing(hash, error, "block"))
+            EsploraBlockJson.fromHeader(header)
+        }
+    }
+
+    override suspend fun blockHeader(hash: String): String {
+        val client = client()
+        return try {
+            client.headerHex(hash)
+        } catch (error: RpcException) {
+            throw EsploraFailure.notFound(describeMissing(hash, error, "block"))
+        }
+    }
+
+    override suspend fun rawBlock(hash: String): ByteArray {
+        val client = client()
+        val hex = try {
+            client.blockHex(hash)
+        } catch (error: RpcException) {
+            throw EsploraFailure.notFound(describeMissing(hash, error, "block"))
+        }
+        return hexBytes(hex)
+    }
+
+    override suspend fun blockTxids(hash: String): List<String> {
+        val client = client()
+        return try {
+            txidsOf(client, hash)
+        } catch (error: RpcException) {
+            throw EsploraFailure.notFound(describeMissing(hash, error, "block"))
+        }
+    }
+
+    private suspend fun txidsOf(client: RpcClient, hash: String): List<String> {
+        val block = client.blockVerbose(hash)
+        val array = block.optJSONArray("tx") ?: return emptyList()
+        return buildList {
+            for (position in 0 until array.length()) {
+                array.optString(position, "").takeIf { it.isNotBlank() }?.let { add(it) }
+            }
+        }
+    }
+
+    // --- Transactions -------------------------------------------------------
+
+    /**
+     * The node's verbose view of a transaction, pinned to its block when the
+     * index knows one.
+     *
+     * The daemon runs without `txindex`: `getrawtransaction` finds a confirmed
+     * transaction only when it is told which block to look in. The index knows
+     * the height of every transaction it has a history entry for, so the block
+     * hash is added - which is what lets a wallet fetch its own past spends from
+     * a node that is pruned rather than indexed.
+     */
+    private suspend fun verbose(client: RpcClient, txid: String): JSONObject {
+        blockHint(txid, client)?.let { hash ->
+            runCatching { client.rawTransaction(txid, hash) }.getOrNull()?.let { return it }
+        }
+        return try {
+            client.rawTransaction(txid)
+        } catch (error: RpcException) {
+            throw EsploraFailure.notFound(describeMissing(txid, error, "transaction"))
+        }
+    }
+
+    private suspend fun rawHex(client: RpcClient, txid: String): String {
+        blockHint(txid, client)?.let { hash ->
+            runCatching { client.rawTransactionHex(txid, hash) }.getOrNull()?.let { return it }
+        }
+        return try {
+            client.rawTransactionHex(txid)
+        } catch (error: RpcException) {
+            throw EsploraFailure.notFound(describeMissing(txid, error, "transaction"))
+        }
+    }
+
+    private suspend fun blockHint(txid: String, client: RpcClient): String? {
+        val height = index.heightOf(txid) ?: return null
+        if (index.isMempoolTxid(txid)) return null
+        return runCatching { client.blockHash(height) }.getOrNull()
+    }
+
+    override suspend fun transaction(txid: String): JSONObject {
+        val client = client()
+        val tx = verbose(client, txid)
+        return EsploraTxJson.fromRpc(tx, statusOf(client, txid, tx))
+    }
+
+    override suspend fun transactionHex(txid: String): String = rawHex(client(), txid)
+
+    override suspend fun transactionStatus(txid: String): EsploraTxStatus {
+        val client = client()
+        val tx = verbose(client, txid)
+        return statusOf(client, txid, tx)
+    }
+
+    private suspend fun statusOf(client: RpcClient, txid: String, tx: JSONObject): EsploraTxStatus {
+        val blockHash = tx.optString("blockhash", "")
+        if (blockHash.isEmpty()) return EsploraTxStatus.UNCONFIRMED
+        val (height, time) = blockMetaOf(client, blockHash)
+        return EsploraTxStatus.confirmed(height, blockHash, tx.optLong("blocktime", time))
+    }
+
+    override suspend fun merkleProof(txid: String): EsploraMerkleProof {
+        val client = client()
+        val tx = verbose(client, txid)
+        val blockHash = tx.optString("blockhash", "")
+        if (blockHash.isEmpty()) {
+            throw EsploraFailure.notFound("Transaction $txid is not confirmed yet, so it has no Merkle proof.")
+        }
+        val txids = try {
+            txidsOf(client, blockHash)
+        } catch (error: RpcException) {
+            throw EsploraFailure.notFound(describeMissing(blockHash, error, "block"))
+        }
+        val position = txids.indexOf(txid)
+        if (position < 0) {
+            throw EsploraFailure.notFound("Transaction $txid is not in block $blockHash according to this node.")
+        }
+        val proof = ElectrumMerkle.proof(txids, position)
+            ?: throw EsploraFailure.serverError("The Merkle branch of $txid could not be built.")
+        val (height, _) = blockMetaOf(client, blockHash)
+        return EsploraMerkleProof(height, proof.branch, position)
+    }
+
+    override suspend fun broadcast(hex: String): String {
+        val client = client()
+        val txid = try {
+            client.sendRawTransaction(hex)
+        } catch (error: RpcException) {
+            throw EsploraFailure.badRequest(
+                error.message ?: "The node refused the transaction."
+            )
+        }
+        // The wallet's own transaction is the one arrival that must not wait for
+        // the Electrum session's next mempool pass: applying it here means the
+        // change output is in the next `/scripthash/.../utxo` the wallet asks for.
+        runCatching {
+            val raw = client.rawTransactionHex(txid)
+            ElectrumBlock.transaction(raw)?.let { index.applyMempool(it, null) }
+        }
+        return txid
+    }
+
+    // --- Wallet scripts -----------------------------------------------------
+
+    override suspend fun scriptHistory(scripthash: String): List<ElectrumHistoryEntry> {
+        if (!index.isReady()) throw EsploraFailure.unavailable(indexNote)
+        return index.history(scripthash)
+    }
+
+    override suspend fun scriptUtxos(scripthash: String): List<EsploraUtxo> {
+        if (!index.isReady()) throw EsploraFailure.unavailable(indexNote)
+        val client = client()
+        val out = ArrayList<EsploraUtxo>()
+        for (utxo in index.unspent(scripthash)) {
+            val status = if (utxo.height <= 0L) {
+                EsploraTxStatus.UNCONFIRMED
+            } else {
+                val hash = runCatching { client.blockHash(utxo.height) }.getOrNull()
+                    ?: throw EsploraFailure.unavailable(
+                        "The node could not name the block at height ${utxo.height} for this output."
+                    )
+                val (height, time) = blockMetaOf(client, hash)
+                EsploraTxStatus.confirmed(height, hash, time)
+            }
+            out.add(EsploraUtxo(utxo.txid, utxo.vout, utxo.satoshis, status))
+        }
+        return out
+    }
+
+    override fun scripthashOf(address: String): String? =
+        ElectrumScripts.scripthashOf(address, networkProvider())
+
+    // --- Fees ---------------------------------------------------------------
+
+    /**
+     * `estimatesmartfee` for the targets a wallet asks about, in sat/vB.
+     *
+     * The value Core returns is BTC per 1000 virtual bytes, so sat/vB is the same
+     * number times 100,000. A target Core has no data for is left out rather than
+     * filled with a neighbour's rate: a wallet that asks for "confirmation within
+     * 6 blocks" and is handed the 144-block estimate is being told something the
+     * node did not say.
+     *
+     * A node that has not seen enough blocks to estimate anything at all - a
+     * fresh regtest chain, a node that just finished syncing - answers a wallet
+     * with an empty map, and a client that cannot read a fee cannot sign. So when
+     * nothing can be estimated, the map carries the node's own minimum relay fee,
+     * which is a rate this node does know and does enforce.
+     */
+    override suspend fun feeEstimates(): Map<Int, Double> {
+        val client = client()
+        val rates = LinkedHashMap<Int, Double>()
+        for (target in FEE_TARGETS) {
+            val estimate = runCatching { client.estimateSmartFee(target) }.getOrNull() ?: continue
+            val satPerVb = estimate * 100_000.0
+            if (satPerVb > 0.0) rates[target] = round(satPerVb)
+        }
+        if (rates.isNotEmpty()) return rates
+        val minimum = runCatching { client.mempoolInfo().minFee }.getOrNull()
+            ?: runCatching { client.networkInfo().relayFee }.getOrNull()
+            ?: return emptyMap()
+        val satPerVb = (minimum * 100_000.0).coerceAtLeast(MINIMUM_RATE)
+        return FEE_TARGETS.associateWith { round(satPerVb) }
+    }
+
+    private fun round(value: Double): Double =
+        Math.round(value * 1000.0) / 1000.0
+
+    // --- Helpers ------------------------------------------------------------
+
+    private suspend fun blockMetaOf(client: RpcClient, hash: String): Pair<Long, Long> {
+        synchronized(blockMeta) { blockMeta[hash] }?.let { return it }
+        val header = try {
+            client.blockHeader(hash)
+        } catch (error: RpcException) {
+            throw EsploraFailure.notFound(describeMissing(hash, error, "block"))
+        }
+        val meta = header.optLong("height", 0L) to header.optLong("time", 0L)
+        synchronized(blockMeta) { blockMeta[hash] = meta }
+        return meta
+    }
+
+    /**
+     * A sentence for something this node does not hold.
+     *
+     * Core's own message says what happened ("Block not available (pruned
+     * data)"), but not what the caller can do about it, and the caller here is a
+     * wallet or a person with `curl`. The prune note is the part that turns an
+     * error into an explanation.
+     */
+    private fun describeMissing(id: String, error: RpcException, what: String): String {
+        val message = error.message.orEmpty()
+        return when {
+            message.contains("pruned", true) ->
+                "The $what $id is before this node's prune horizon: its data is no longer on disk. " +
+                    "Headers, the block index and the current UTXO set are still served."
+            message.contains("No such mempool", true) || message.contains("not found", true) ->
+                "The node does not have the $what $id. It runs without txindex, so a confirmed " +
+                    "transaction is found only when this server's index knows its block."
+            else -> "The node could not answer for the $what $id: ${message.ifBlank { "unknown error" }}"
+        }
+    }
+
+    private fun hexBytes(hex: String): ByteArray {
+        if (hex.length % 2 != 0) throw EsploraFailure.serverError("The node returned data with an odd number of hex digits.")
+        val out = ByteArray(hex.length / 2)
+        for (index in out.indices) {
+            val high = Character.digit(hex[index * 2], 16)
+            val low = Character.digit(hex[index * 2 + 1], 16)
+            if (high < 0 || low < 0) throw EsploraFailure.serverError("The node returned data that is not hex.")
+            out[index] = ((high shl 4) or low).toByte()
+        }
+        return out
+    }
+
+    companion object {
+        /** A tip read is reused for this long; a wallet polls it regularly. */
+        private const val TIP_CACHE_MS = 1_000L
+
+        /** The confirmation targets a wallet's fee slider asks about. */
+        private val FEE_TARGETS = listOf(1, 2, 3, 4, 5, 6, 10, 20, 144, 504, 1008)
+
+        /** Never answer a rate below one satoshi per virtual byte. */
+        private const val MINIMUM_RATE = 1.0
+    }
+}

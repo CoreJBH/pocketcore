@@ -1,0 +1,309 @@
+package com.corejbh.pocketcore.esplora
+
+import android.content.Context
+import android.util.Log
+import com.corejbh.pocketcore.core.NodeController
+import com.corejbh.pocketcore.core.NodeSettingsState
+import com.corejbh.pocketcore.electrum.ElectrumController
+import com.corejbh.pocketcore.electrum.ElectrumPhase
+import com.corejbh.pocketcore.electrum.ElectrumState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/** Where the Esplora server stands, as its card draws it. */
+enum class EsploraPhase {
+    /** The switch is off. */
+    OFF,
+
+    /** On, but the wallet session behind it is not serving yet. */
+    WAITING_NODE,
+
+    /** The UTXO scan that fills the wallet index is running. */
+    SCANNING,
+
+    /** Listening on loopback. */
+    RUNNING,
+
+    /** Something went wrong and the server is not listening. */
+    ERROR
+}
+
+/** Everything the Esplora card draws. */
+data class EsploraState(
+    val enabled: Boolean = false,
+    val phase: EsploraPhase = EsploraPhase.OFF,
+    /** "http://127.0.0.1:3000" while listening, empty otherwise. */
+    val url: String = "",
+    val port: Int = 0,
+    val detail: String? = null,
+    val error: String? = null,
+    val clients: Int = 0,
+    val requests: Long = 0L,
+    val tipHeight: Long = 0L,
+    val message: String? = null
+) {
+    val listening: Boolean get() = port > 0
+}
+
+/**
+ * Owner of the local Esplora server: its switch, its listener and its counters.
+ *
+ * The server itself is a second front on the wallet session [ElectrumController]
+ * already runs. That is the whole reason this class is small: the UTXO scan, the
+ * block following, the mempool pass and the saved index belong to one view of
+ * one wallet, and running a second copy of them for a second protocol would mean
+ * two `scantxoutset` walks of the same chainstate - which Bitcoin Core refuses to
+ * do at the same time anyway ("Scan already in progress"). So the index is
+ * shared, not rebuilt: whatever height the Electrum side has followed to, the
+ * Esplora side answers from.
+ *
+ * The lifecycle follows from that:
+ *
+ *  - **The session runs while any local server is on.** [ElectrumController]
+ *    keeps the wallet session alive when either switch is on, and this class
+ *    only listens while that session can answer.
+ *  - **This listener follows its own switch.** Turning Esplora off closes the
+ *    HTTP socket and leaves the Electrum session alone; turning the node off
+ *    closes both, because neither can answer from a daemon that is gone.
+ *  - **The port is released, not just quiet.** [EsploraServer.stop] closes the
+ *    listening socket and every client socket, so the next start can take
+ *    `127.0.0.1:3000` back - or complete the fallback to the next free port.
+ */
+object EsploraController {
+
+    private const val TAG = "PocketCore"
+
+    /** How often the card's counters are refreshed while the server listens. */
+    private const val STATUS_INTERVAL_MS = 2_000L
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _state = MutableStateFlow(EsploraState())
+    val state: StateFlow<EsploraState> = _state.asStateFlow()
+
+    @Volatile private var attached = false
+
+    /** Answers from the wallet session's index; one instance, so caches are shared. */
+    private val runtime = EsploraRuntime(
+        index = ElectrumController.sharedIndex(),
+        rpcProvider = { NodeController.client() },
+        networkProvider = { NodeController.settings.state.value.network }
+    )
+
+    @Volatile private var server: EsploraServer? = null
+    private var statusJob: Job? = null
+
+    /** Called from [NodeController.init], after the Electrum controller is attached. */
+    fun attach(context: Context) {
+        if (attached) return
+        attached = true
+        // The Context is not kept: this server writes no files and reads no
+        // preferences of its own. It is taken so that both local servers are
+        // attached the same way, from the one place that starts the app's
+        // controllers.
+        scope.launch { ElectrumController.state.collect { onWalletState(it) } }
+        scope.launch {
+            val settings = runCatching { NodeController.settings }.getOrNull() ?: return@launch
+            settings.state.collect { onWalletState(ElectrumController.state.value) }
+        }
+        statusJob = scope.launch { statusLoop() }
+    }
+
+    // --- User actions ------------------------------------------------------
+
+    fun setEnabled(enabled: Boolean) {
+        scope.launch {
+            NodeController.settings.setEsploraEnabled(enabled)
+            _state.update {
+                it.copy(enabled = enabled, message = if (enabled) "Esplora server on" else "Esplora server off")
+            }
+        }
+    }
+
+    /** Tries to listen again after an error (a port that could not be bound). */
+    fun retry() {
+        _state.update { it.copy(error = null, message = "Starting the Esplora server") }
+        onWalletState(ElectrumController.state.value)
+    }
+
+    fun consumeMessage() {
+        _state.update { it.copy(message = null) }
+    }
+
+    // --- Lifecycle ---------------------------------------------------------
+
+    private fun onWalletState(electrum: ElectrumState) {
+        val settings = runCatching { NodeController.settings.state.value }.getOrNull() ?: NodeSettingsState()
+        val enabled = settings.esploraEnabled
+        if (!enabled) {
+            stopServer()
+            _state.update {
+                it.copy(
+                    enabled = false,
+                    phase = EsploraPhase.OFF,
+                    url = "",
+                    port = 0,
+                    detail = null,
+                    error = null,
+                    clients = 0,
+                    requests = 0L,
+                    tipHeight = 0L
+                )
+            }
+            return
+        }
+        _state.update { it.copy(enabled = true) }
+        when (electrum.phase) {
+            ElectrumPhase.RUNNING -> {
+                startServer(electrum.tipHeight)
+                return
+            }
+            ElectrumPhase.SCANNING -> {
+                // Listening before the scan finishes is deliberate, exactly as the
+                // Electrum listener does it: a wallet that connects now gets the
+                // chain endpoints at once and a 503 naming the scan for the
+                // wallet answers, instead of a refused connection.
+                startServer(electrum.tipHeight)
+                _state.update {
+                    it.copy(
+                        phase = EsploraPhase.SCANNING,
+                        detail = electrum.detail ?: "Building the wallet index"
+                    )
+                }
+            }
+            ElectrumPhase.WAITING_NODE -> {
+                stopServer()
+                _state.update {
+                    it.copy(
+                        phase = EsploraPhase.WAITING_NODE,
+                        url = "",
+                        port = 0,
+                        detail = electrum.detail ?: "Waiting for the node",
+                        error = null
+                    )
+                }
+            }
+            ElectrumPhase.ERROR -> {
+                stopServer()
+                _state.update {
+                    it.copy(
+                        phase = EsploraPhase.ERROR,
+                        url = "",
+                        port = 0,
+                        error = electrum.error ?: "The wallet session behind this server stopped."
+                    )
+                }
+            }
+            ElectrumPhase.OFF -> {
+                stopServer()
+                _state.update {
+                    it.copy(
+                        phase = EsploraPhase.WAITING_NODE,
+                        url = "",
+                        port = 0,
+                        detail = "Waiting for the wallet session"
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Binds the listener once per session, keeping the port the wallet was told.
+     *
+     * Called on every state emission from the wallet session - twice a second
+     * while the node runs - so it does nothing at all when the socket is already
+     * open, and it is the only place that turns a failed bind into something the
+     * card can show: a start that cannot find a free port in the window is an
+     * error with the reason, not a server that silently does not exist.
+     */
+    private fun startServer(tipHeight: Long) {
+        val existing = server
+        if (existing != null && existing.port > 0) {
+            _state.update {
+                it.copy(
+                    phase = EsploraPhase.RUNNING,
+                    url = url(existing.port),
+                    port = existing.port,
+                    clients = existing.connectionCount,
+                    requests = existing.requestCount,
+                    tipHeight = tipHeight,
+                    detail = null,
+                    error = null
+                )
+            }
+            return
+        }
+        val listener = EsploraServer(EsploraRouter(runtime)) { count ->
+            _state.update { it.copy(clients = count) }
+        }
+        val port = try {
+            listener.start()
+        } catch (error: Exception) {
+            Log.w(TAG, "Esplora listener did not start: ${error.message}")
+            _state.update {
+                it.copy(
+                    phase = EsploraPhase.ERROR,
+                    url = "",
+                    port = 0,
+                    error = "No free port was found for the Esplora server: ${error.message ?: "bind failed"}"
+                )
+            }
+            return
+        }
+        server = listener
+        _state.update {
+            it.copy(
+                phase = EsploraPhase.RUNNING,
+                url = url(port),
+                port = port,
+                clients = listener.connectionCount,
+                detail = null,
+                error = null,
+                tipHeight = tipHeight
+            )
+        }
+    }
+
+    private fun stopServer() {
+        server?.stop()
+        server = null
+    }
+
+    private fun url(port: Int): String = "http://${EsploraServer.LOOPBACK}:$port"
+
+    /**
+     * Keeps the card's counters moving while the server listens.
+     *
+     * A request count that never changes is the first thing a user checks when
+     * wondering whether their wallet reached this node, and reading it from the
+     * listener twice a second costs nothing.
+     */
+    private suspend fun statusLoop() {
+        while (scope.isActive) {
+            delay(STATUS_INTERVAL_MS)
+            val listener = server ?: continue
+            val electrum = ElectrumController.state.value
+            _state.update {
+                if (it.phase != EsploraPhase.RUNNING && it.phase != EsploraPhase.SCANNING) {
+                    it
+                } else {
+                    it.copy(
+                        requests = listener.requestCount,
+                        clients = listener.connectionCount,
+                        tipHeight = electrum.tipHeight
+                    )
+                }
+            }
+        }
+    }
+}

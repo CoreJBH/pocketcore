@@ -125,6 +125,9 @@ fun SettingsScreen(
         ElectrumCard(state)
 
         SpacerH(12)
+        EsploraCard(state)
+
+        SpacerH(12)
         CardBox {
             SectionLabel("Storage")
             SpacerH(10)
