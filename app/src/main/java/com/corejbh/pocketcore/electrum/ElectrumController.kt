@@ -25,8 +25,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -881,37 +879,25 @@ object ElectrumController {
         return digest.joinToString("") { byte -> "%02x".format(byte) }
     }
 
-    private fun indexFile(network: BitcoinNetwork): File =
-        File(File(appContext.filesDir, "electrum"), "index-${network.name.lowercase()}.json")
+    /**
+     * Where this network's index is kept, sealed.
+     *
+     * Built on first use rather than in the constructor: it needs the app's files
+     * directory, which [attach] hands over, and a controller that is never
+     * attached never saves anything (versionCode 30).
+     */
+    private val indexStore: ElectrumIndexStore by lazy {
+        ElectrumIndexStore(File(appContext.filesDir, "electrum"), KeystoreIndexSealer())
+    }
 
     private fun saveIndex(network: BitcoinNetwork, fingerprint: String) {
-        if (fingerprint.isEmpty()) return
-        val file = indexFile(network)
-        val temp = File(file.parentFile, "${file.name}.tmp")
-        runCatching {
-            file.parentFile?.mkdirs()
-            val payload = index.exportState()
-                .put("network", network.name)
-                .put("descriptors", fingerprint)
-            // Written beside the index and moved over it: a process killed while
-            // the file was being written used to leave a truncated JSON that the
-            // next start had to ignore and rescan. The rename is atomic, so the
-            // index file is always one complete copy (versionCode 29).
-            temp.writeText(payload.toString())
-            try {
-                Files.move(
-                    temp.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE
-                )
-            } catch (error: Exception) {
-                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
-        }.onFailure { error ->
-            runCatching { temp.delete() }
-            Log.w(TAG, "The Electrum index could not be saved: ${error.message}")
-        }
+        if (fingerprint.isEmpty() || !::appContext.isInitialized) return
+        val payload = index.exportState()
+            .put("network", network.name)
+            .put("descriptors", fingerprint)
+        // Sealed, never in the clear: this file holds the wallet's scripts, its
+        // unspent outputs and their amounts (versionCode 30).
+        indexStore.save(network, payload)
     }
 
     /**
@@ -920,13 +906,13 @@ object ElectrumController {
      * The block the copy ends at has to still be the block the node has at that
      * height: a reorganisation, a switch of network or a node that was reset all
      * make the copy a description of a chain that is not there any more, and the
-     * answer to that is a scan, not a guess.
+     * answer to that is a scan, not a guess. A copy this app cannot open - sealed
+     * under a key the phone no longer has, damaged, or not this app's file - is
+     * no copy at all, and the scan is the answer to it too (versionCode 30).
      */
     private suspend fun restoreIndex(network: BitcoinNetwork, fingerprint: String): Boolean {
-        if (fingerprint.isEmpty()) return false
-        val file = indexFile(network)
-        if (!file.isFile) return false
-        val json = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return false
+        if (fingerprint.isEmpty() || !::appContext.isInitialized) return false
+        val json = indexStore.load(network) ?: return false
         if (json.optString("network") != network.name) return false
         if (json.optString("descriptors") != fingerprint) return false
         val loaded = runCatching { index.importState(json) }.getOrDefault(false)

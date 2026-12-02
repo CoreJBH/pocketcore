@@ -207,6 +207,12 @@ Every figure on these screens is an RPC answer from the phone's own node.
   a bare xpub/zpub/ypub and scan the UTXO set with `scantxoutset`: confirmed
   balance, addresses and unspent outputs, with no wallet database and no private
   key. Private keys and WIF are refused before anything reaches the node.
+- **Screens kept out of sight, on by default.** The app's window is flagged
+  `FLAG_SECURE`, so the descriptor, the balance, the peer list and the wallet
+  cards are blank in the recent-apps thumbnail and a screenshot or a screen
+  recording of the app comes out black - the picture Android keeps of an app
+  outlives the app itself. A SETTINGS switch turns the flag off for the times a
+  capture is wanted.
 - **Optional Tor routing.** One switch sends every peer connection through
   Orbot's SOCKS5 proxy at `127.0.0.1:9050` (`proxy=` in `bitcoin.conf`), so no
   peer learns the phone's address. The switch also writes `listen=0` and
@@ -666,7 +672,7 @@ Only bionic base libraries are needed: `libm.so`, `libdl.so`, `libc.so`.
 # A release build needs the keystore (see "One signature for every release")
 ./gradlew :app:assembleRelease        # -> app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:bundleRelease          # -> app/build/outputs/bundle/release/app-release.aab
-./gradlew :app:testDebugUnitTest      # 584 tests: parsers, formatting, the pulse curve, the guard, the profiles and the two local servers
+./gradlew :app:testDebugUnitTest      # 611 tests: parsers, formatting, the pulse curve, the guard, the profiles and the two local servers
 ./gradlew :app:lintDebug :app:lintRelease
 python3 verify-english.py             # fails if any non-English text sneaks in
 ```
@@ -726,13 +732,23 @@ its own binary.
   accepted by the app, and the daemon is compiled with `ENABLE_WALLET=OFF`. The
   Electrum server serves public descriptors, not keys, and that is why it can
   exist in an app with no wallet.
-- The Electrum server is unauthenticated, as an Electrum server is: any app on
-  the phone can ask whether a scripthash it already guessed is watched, and read
-  that script's balance. The watched set itself cannot be enumerated, so the
-  exposure is a yes/no about an address somebody already had. The Esplora server
-  is the same trade on HTTP, on loopback as well: it has no authentication, and
-  the only thing standing between another app on the phone and this node's chain
-  data is that it must already know the scripthash or txid it asks about.
+- The Esplora server is the same trade on HTTP, on loopback as well: it has no
+  authentication, and the only thing standing between another app on the phone
+  and this node's chain data is that it must already know the scripthash or txid
+  it asks about. A **web page** is not another app, though, and two doors are
+  shut for it: the request has to have named this server by one of its own
+  loopback hosts (`127.0.0.1`, `localhost`, `[::1]`, with or without a port) in
+  `Host` - so a page whose domain resolves to 127.0.0.1 through DNS rebinding
+  is refused - and a request that carries an `Origin` which is not loopback is
+  refused as well, so a cross-origin `POST /tx` cannot broadcast even though the
+  page could never read the answer. Both refusals are a 403 with the reason.
+- The saved wallet index is a description of the user's coins, so it is not
+  left in the clear: `files/electrum/index-<network>.json` is sealed with
+  AES-256-GCM under a key in the Android Keystore (its own entry, not the one
+  the RPC credentials use), an index written by an earlier version is read once
+  and re-saved sealed, and the directory is excluded from cloud backup and from
+  device-to-device transfer. An index the phone can no longer open is a rescan,
+  never a guess.
 - The server has no history to give before a pruned node's prune horizon, and it
   says so rather than answering with an empty history. A reorganisation is
   followed: every pass compares the node's block hash at the index tip with the
@@ -749,7 +765,7 @@ its own binary.
   cursor, an output's confirmed and mempool spend, and a broadcast posted to
   `POST /tx`. Setting
   `POCKETCORE_LIVE_BITCOIND=/path/to/bitcoind` makes
-  `./gradlew :app:testDebugUnitTest` run them beside the 584, and they are skipped
+  `./gradlew :app:testDebugUnitTest` run them beside the 611, and they are skipped
   without that variable. A wallet app reaching `127.0.0.1:50001` or
   `127.0.0.1:3000` on the phone is what a device install still has to show.
 

@@ -484,8 +484,24 @@ android {
         // cleared on Android 13 too - by a listener that knows whether the
         // clipboard still holds it. versionName moves to 1.3.1; the daemon, the
         // package, the data directory and the signing are unchanged.
-        versionCode = 29
-        versionName = "1.3.1"
+        // versionCode 30: the 1.3.2 privacy review, four findings. The Esplora
+        // server now refuses a request whose Host is not one of its loopback
+        // names, and any request that carries an Origin from another site, so a
+        // page in the phone's browser can neither read a balance through a
+        // rebound DNS name nor POST a transaction cross-origin; the saved wallet
+        // index is sealed with an Android Keystore key (AES-256-GCM) instead of
+        // being plaintext JSON beside the daemon's data, an index written by an
+        // earlier build is migrated on the first read, and files/electrum is
+        // excluded from cloud backup and device transfer; one Electrum
+        // connection may have at most 64 requests waiting for an answer, past
+        // which a line is answered with an error instead of growing a suspended
+        // coroutine; and every screen is marked FLAG_SECURE by default so the
+        // recent-apps thumbnail and screenshots hold nothing, with a SETTINGS
+        // switch for the user who wants to capture the app. versionName moves to
+        // 1.3.2; the daemon, the package, the data directory and the signing are
+        // unchanged.
+        versionCode = 30
+        versionName = "1.3.2"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary(). It is the value pinned above, which the

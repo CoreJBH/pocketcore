@@ -59,6 +59,7 @@ fun SettingsScreen(
     onWifiOnlyChange: (Boolean) -> Unit,
     onChargingOnlyChange: (Boolean) -> Unit,
     onTorProxyChange: (Boolean) -> Unit,
+    onScreenPrivacyChange: (Boolean) -> Unit,
     onSyncProfileChange: (SyncProfile) -> Unit,
     onThermalGuardChange: (Boolean) -> Unit,
     onRebuildAsFull: () -> Unit,
@@ -265,6 +266,15 @@ fun SettingsScreen(
         CardBox {
             SectionLabel("Privacy")
             SpacerH(6)
+            ToggleRow(
+                title = "Hide screens from recent apps",
+                description = "Mark every screen of this app as sensitive, so Android keeps it out of " +
+                    "the recent-apps thumbnail and a screenshot or screen recording of it comes out " +
+                    "blank. On by default; turn it off when you want to capture the app.",
+                checked = config.screenPrivacy,
+                onCheckedChange = onScreenPrivacyChange
+            )
+            Divider()
             ToggleRow(
                 title = "Route through Tor (Orbot)",
                 description = "Send peer connections through Orbot's SOCKS5 proxy at 127.0.0.1:9050, " +

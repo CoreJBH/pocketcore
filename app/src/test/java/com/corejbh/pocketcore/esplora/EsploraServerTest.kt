@@ -104,7 +104,7 @@ class EsploraServerTest {
         start(port)
         val client = connect(port)
         client.write(
-            "POST /tx HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n" +
+            "POST /tx HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n" +
                 "5\r\nhello\r\n0\r\n\r\n"
         )
         val response = client.read()
@@ -130,9 +130,9 @@ class EsploraServerTest {
         val port = freePort()
         start(port)
         val client = connect(port)
-        client.write("GET /blocks/tip/height HTTP/1.1\r\nHost: x\r\n\r\n")
+        client.write("GET /blocks/tip/height HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
         assertEquals("840000", client.read().bodyText())
-        client.write("GET /blocks/tip/hash HTTP/1.1\r\nHost: x\r\n\r\n")
+        client.write("GET /blocks/tip/hash HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
         assertEquals("bb".repeat(32), client.read().bodyText())
     }
 
@@ -141,7 +141,7 @@ class EsploraServerTest {
         val port = freePort()
         start(port)
         val client = connect(port)
-        client.write("GET /blocks/tip/height HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        client.write("GET /blocks/tip/height HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
         val response = client.read()
         assertEquals("close", response.headers["connection"])
         assertEquals(null, client.readLineOrNull())
@@ -153,7 +153,7 @@ class EsploraServerTest {
         start(port)
         val client = connect(port)
         val body = "0200000001abcd"
-        client.write("POST /tx HTTP/1.1\r\nHost: x\r\nContent-Length: ${body.length}\r\n\r\n$body")
+        client.write("POST /tx HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: ${body.length}\r\n\r\n$body")
         val response = client.read()
         assertEquals(200, response.status)
         assertEquals(txid, response.bodyText())
@@ -164,7 +164,7 @@ class EsploraServerTest {
         val port = freePort()
         start(port)
         val client = connect(port)
-        client.write("GET /nothing HTTP/1.1\r\nHost: x\r\n\r\n")
+        client.write("GET /nothing HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
         val response = client.read()
         assertEquals(404, response.status)
         assertTrue(response.bodyText().contains("/nothing"))
@@ -185,7 +185,7 @@ class EsploraServerTest {
         val port = freePort()
         start(port)
         val client = connect(port)
-        client.write("HEAD /blocks/tip/height HTTP/1.1\r\nHost: x\r\n\r\n")
+        client.write("HEAD /blocks/tip/height HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
         val head = client.readHeadersOnly()
         assertEquals("6", head["content-length"])
         assertEquals("keep-alive", head["connection"])
@@ -226,7 +226,7 @@ class EsploraServerTest {
         val listener = EsploraServer(EsploraRouter(FakeBackend())) { connected = it }.also { server = it }
         listener.start(preferredPort = port)
         val client = connect(port)
-        client.write("GET /blocks/tip/height HTTP/1.1\r\nHost: x\r\n\r\n")
+        client.write("GET /blocks/tip/height HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
         client.read()
         var waited = 0
         while (connected <= 0 && waited < 2_000) {
@@ -243,11 +243,42 @@ class EsploraServerTest {
         val port = freePort()
         val listener = start(port)
         val client = connect(port)
-        client.write("GET /blocks/tip/height HTTP/1.1\r\nHost: x\r\n\r\n")
+        client.write("GET /blocks/tip/height HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
         client.read()
         listener.stop()
         // The next read on the closed socket ends rather than hanging.
         assertEquals(null, client.readLineOrNull())
+    }
+
+    @Test
+    fun `a rebinding host is refused over the socket and the connection closes`() {
+        // The connection landed on 127.0.0.1, but the request says it was for a
+        // name the page controls: answering would hand that page the balances.
+        val port = freePort()
+        start(port)
+        val client = connect(port)
+        client.write("GET /blocks/tip/height HTTP/1.1\r\nHost: evil.example:3000\r\n\r\n")
+        val response = client.read()
+        assertEquals(403, response.status)
+        assertTrue(response.bodyText().contains("evil.example"))
+        assertEquals("close", response.headers["connection"])
+        assertEquals(null, client.readLineOrNull())
+    }
+
+    @Test
+    fun `a cross-origin broadcast is refused over the socket`() {
+        val port = freePort()
+        start(port)
+        val client = connect(port)
+        val body = "0200000001abcd"
+        client.write(
+            "POST /tx HTTP/1.1\r\nHost: 127.0.0.1:3000\r\nOrigin: https://evil.example\r\n" +
+                "Content-Length: ${body.length}\r\n\r\n$body"
+        )
+        val response = client.read()
+        assertEquals(403, response.status)
+        // The broadcast never reached a route: nothing was counted as served.
+        assertEquals(0L, server!!.requestCount)
     }
 
     /** A raw HTTP client, so the test reads the bytes the server wrote. */

@@ -152,7 +152,10 @@ class EsploraRouterTest {
         } else {
             emptyMap()
         }
-        return EsploraRequest(method, target, query, emptyMap(), body.toByteArray(Charsets.UTF_8))
+        // A request a wallet would send: it addressed this server by one of the
+        // names it answers to (versionCode 30).
+        val headers = mapOf("host" to "127.0.0.1:3000")
+        return EsploraRequest(method, target, query, headers, body.toByteArray(Charsets.UTF_8))
     }
 
     private fun get(path: String): EsploraResponse = runBlocking { router.handle(request("GET", path)) }
@@ -448,5 +451,26 @@ class EsploraRouterTest {
         assertTrue(text(root).contains("/outspend/{n}"))
         assertTrue(text(root).contains("/merkleblock-proof"))
         assertTrue(text(root).contains("Pruned node"))
+    }
+
+    @Test
+    fun `a request that did not name a loopback host is refused before it is routed`() {
+        // The router is the second door in: a request built by anything other
+        // than the HTTP reader is held to the same names (versionCode 30).
+        fun handle(headers: Map<String, String>): EsploraResponse = runBlocking {
+            router.handle(
+                EsploraRequest(
+                    "GET",
+                    "/blocks/tip/height",
+                    emptyMap(),
+                    headers,
+                    ByteArray(0)
+                )
+            )
+        }
+        assertEquals(403, handle(emptyMap()).status)
+        assertEquals(403, handle(mapOf("host" to "evil.example")).status)
+        assertEquals(403, handle(mapOf("host" to "localhost", "origin" to "https://evil.example")).status)
+        assertEquals(200, handle(mapOf("host" to "localhost:3000")).status)
     }
 }

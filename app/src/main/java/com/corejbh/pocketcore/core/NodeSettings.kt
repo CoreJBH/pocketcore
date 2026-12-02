@@ -94,7 +94,19 @@ data class NodeSettingsState(
      * Off by default for the same reason the Electrum switch is: a port opened
      * without being asked is a service nobody is watching.
      */
-    val esploraEnabled: Boolean = false
+    val esploraEnabled: Boolean = false,
+    /**
+     * Whether the screens are kept out of the recent-apps thumbnail and out of
+     * screenshots (`FLAG_SECURE`).
+     *
+     * On by default: a descriptor, a UTXO balance and a wallet's history are on
+     * these screens, and the thumbnail Android keeps is a picture of the app that
+     * a passer-by, a screenshot tool or a screen recorder can have. Turning it
+     * off is a choice the user makes on the SETTINGS screen, for the screenshots
+     * and recordings that FLAG_SECURE would otherwise make come out black
+     * (versionCode 30).
+     */
+    val screenPrivacy: Boolean = true
 )
 
 /**
@@ -184,7 +196,8 @@ class NodeSettings(context: Context) {
             descriptorNormalized = secrets.read(KEY_DESCRIPTOR_NORMALIZED),
             electrumEnabled = prefs.getBoolean(KEY_ELECTRUM_ENABLED, false),
             electrumWallets = secrets.read(KEY_ELECTRUM_WALLETS) ?: "",
-            esploraEnabled = prefs.getBoolean(KEY_ESPLORA_ENABLED, false)
+            esploraEnabled = prefs.getBoolean(KEY_ESPLORA_ENABLED, false),
+            screenPrivacy = prefs.getBoolean(KEY_SCREEN_PRIVACY, true)
         )
     }
 
@@ -290,6 +303,12 @@ class NodeSettings(context: Context) {
     suspend fun setEsploraEnabled(value: Boolean) = edit { putBoolean(KEY_ESPLORA_ENABLED, value) }
 
     /**
+     * Whether the window is flagged as sensitive. Nothing else changes with it:
+     * it is read by the activity at start and whenever it is written.
+     */
+    suspend fun setScreenPrivacy(value: Boolean) = edit { putBoolean(KEY_SCREEN_PRIVACY, value) }
+
+    /**
      * Stores the Electrum wallet list.
      *
      * A descriptor is not a key, but it is the address set of a wallet, so the
@@ -355,6 +374,9 @@ class NodeSettings(context: Context) {
         private const val KEY_ELECTRUM_ENABLED = "electrum_enabled"
         private const val KEY_ELECTRUM_WALLETS = "electrum_wallets"
         private const val KEY_ESPLORA_ENABLED = "esplora_enabled"
+
+        /** Default true: see [NodeSettingsState.screenPrivacy]. */
+        private const val KEY_SCREEN_PRIVACY = "screen_privacy"
 
         private const val ALPHABET =
             "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"

@@ -133,6 +133,9 @@ fun PocketCoreApp() {
                     // guard undoes its own pause as soon as it is turned off.
                     onSyncProfileChange = { profile -> NodeController.setSyncProfile(profile) },
                     onThermalGuardChange = { enabled -> NodeController.setThermalGuard(enabled) },
+                    // A choice about this window, not about the node: the
+                    // activity watches the setting and applies it in place.
+                    onScreenPrivacyChange = { enabled -> NodeController.setScreenPrivacy(enabled) },
                     onRebuildAsFull = { scope.launch { NodeController.rebuildChainAsFull() } },
                     onWipeData = { scope.launch { NodeController.wipeNodeData() } }
                 )

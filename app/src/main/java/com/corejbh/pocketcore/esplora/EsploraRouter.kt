@@ -47,6 +47,11 @@ import org.json.JSONObject
  * that works, and a malformed hash a 400 - never an empty 200, because a wallet
  * that receives an empty list where it asked for a transaction concludes the
  * transaction does not exist.
+ *
+ * Every route here is also behind [EsploraAccess]: the request has to have named
+ * this server by a loopback host and must not carry another site's `Origin`, so
+ * a page in the phone's browser cannot read a balance through a rebound name or
+ * broadcast a transaction with a form post (versionCode 30).
  */
 class EsploraRouter(private val backend: EsploraBackend) {
 
@@ -57,6 +62,15 @@ class EsploraRouter(private val backend: EsploraBackend) {
     private enum class TxFilter { ALL, CHAIN, MEMPOOL }
 
     suspend fun handle(request: EsploraRequest): EsploraResponse {
+        // The same gate the reader applies, at the routing door as well: a
+        // request that reaches this class by any other path is still answered
+        // only when it named a loopback host and came from no other site
+        // (versionCode 30).
+        try {
+            EsploraAccess.requireAllowed(request.headers)
+        } catch (failure: EsploraFailure) {
+            return EsploraResponse.text(failure.status, failure.message.orEmpty())
+        }
         val segments = request.path.split('/').filter { it.isNotEmpty() }
         if (segments.isEmpty()) return indexPage()
         return try {

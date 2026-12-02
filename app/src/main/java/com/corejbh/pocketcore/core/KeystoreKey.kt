@@ -19,25 +19,19 @@ internal interface KeySource {
     fun delete(): Boolean
 }
 
-/** [KeySource] over the Android Keystore entry the app seals its secrets with. */
-internal object AndroidKeySource : KeySource {
-
-    private const val KEYSTORE = "AndroidKeyStore"
-
-    // The alias every build since versionCode 9 uses; renaming it would orphan
-    // the secrets already sealed under it.
-    private const val ALIAS = "pocketcore-rpc-credentials"
+/** [KeySource] over one Android Keystore entry, named so several can coexist. */
+internal class AndroidKeySource(private val alias: String = SECRETS_ALIAS) : KeySource {
 
     override fun load(): SecretKey {
         val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
         // An entry that can no longer be read throws here; [KeyLadder] then
         // drops it and calls this again, so a missing entry is generated below.
-        val existing = keyStore.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry
+        val existing = keyStore.getEntry(alias, null) as? KeyStore.SecretKeyEntry
         if (existing != null) return existing.secretKey
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(
-                ALIAS,
+                alias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -50,9 +44,19 @@ internal object AndroidKeySource : KeySource {
 
     override fun delete(): Boolean = runCatching {
         val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        if (keyStore.containsAlias(ALIAS)) keyStore.deleteEntry(ALIAS)
+        if (keyStore.containsAlias(alias)) keyStore.deleteEntry(alias)
         true
     }.getOrDefault(false)
+
+    private companion object {
+        const val KEYSTORE = "AndroidKeyStore"
+
+        /**
+         * The alias every build since versionCode 9 seals its secrets with;
+         * renaming it would orphan the values already sealed under it.
+         */
+        const val SECRETS_ALIAS = "pocketcore-rpc-credentials"
+    }
 }
 
 /**

@@ -43,6 +43,13 @@ import java.util.concurrent.atomic.AtomicLong
  * thread each connection owns is bounded by a constant; the idle timeout keeps a
  * silent socket from holding its thread, and the request caps in
  * [EsploraHttp] keep a line or a body from growing without a limit.
+ *
+ * A **web page** is the one client loopback does not keep out, so the port also
+ * answers only to its own names (versionCode 30): a request has to carry a `Host`
+ * of `127.0.0.1`, `localhost` or `[::1]`, and a request that carries an `Origin`
+ * has to carry a loopback one. A page whose domain was rebound to 127.0.0.1
+ * therefore gets a 403 instead of the user's balances, and a cross-origin
+ * `POST /tx` gets one instead of a broadcast. The rule is [EsploraAccess].
  */
 class EsploraServer(
     private val router: EsploraRouter,

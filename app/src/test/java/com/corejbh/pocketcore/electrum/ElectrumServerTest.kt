@@ -29,6 +29,7 @@ class ElectrumServerTest {
 
     private var server: ElectrumServer? = null
     private var client: Socket? = null
+    private var reader: BufferedReader? = null
 
     private val scripthash = "ab".repeat(32)
 
@@ -71,6 +72,10 @@ class ElectrumServerTest {
         val socket = Socket(InetAddress.getByName("127.0.0.1"), port)
         socket.soTimeout = 5_000
         client = socket
+        // One reader per socket, kept for the whole test: a fresh BufferedReader
+        // per line takes the bytes of the next answer with it when it is thrown
+        // away, which stays invisible until a test reads two answers in a row.
+        reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
     }
 
     private fun send(text: String) {
@@ -81,8 +86,7 @@ class ElectrumServerTest {
     }
 
     private fun readLine(): JSONObject {
-        val reader = BufferedReader(InputStreamReader(client!!.getInputStream(), Charsets.UTF_8))
-        val line = reader.readLine() ?: error("connection closed")
+        val line = reader!!.readLine() ?: error("connection closed")
         return JSONObject(line)
     }
 
@@ -289,6 +293,45 @@ class ElectrumServerTest {
     fun `the subscription ceiling is a boundary too`() {
         assertTrue(subscriptionsAllowed(ElectrumServer.MAX_SUBSCRIPTIONS - 1))
         assertTrue(!subscriptionsAllowed(ElectrumServer.MAX_SUBSCRIPTIONS))
+    }
+
+    @Test
+    fun `a connection that pipelines past the queue cap is answered instead of queued`() {
+        // One request holds the node, so every other line is still waiting when
+        // the last one arrives: the cap is what decides whether a coroutine is
+        // created for it, and the answer says so.
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val holding = object : ElectrumBackend by backend {
+            override suspend fun history(scripthash: String): List<ElectrumHistoryEntry> {
+                gate.await()
+                return emptyList()
+            }
+        }
+        val port = freePort()
+        server = ElectrumServer(ElectrumProtocol(holding))
+        server!!.start(preferredPort = port)
+        connect(port)
+
+        val sent = ElectrumServer.MAX_QUEUED_PER_CONNECTION + 1
+        val lines = buildString {
+            for (id in 1..sent) {
+                append("{\"id\":$id,\"method\":\"blockchain.scripthash.get_history\",\"params\":[\"$scripthash\"]}\n")
+            }
+        }
+        send(lines.trimEnd('\n'))
+
+        // The refusal is the only line that can be written while the node is
+        // held, so it arrives first and names itself.
+        val refused = readLine()
+        assertEquals(ElectrumError.SERVER, refused.getJSONObject("error").getInt("code"))
+        assertTrue(refused.getJSONObject("error").getString("message").contains("already has"))
+        assertEquals(sent, refused.getInt("id"))
+
+        // Everything that was queued is still answered once the node answers.
+        gate.countDown()
+        val answered = HashSet<Int>()
+        while (answered.size < sent - 1) answered.add(readLine().getInt("id"))
+        assertEquals((1 until sent).toSet(), answered)
     }
 
     @Test

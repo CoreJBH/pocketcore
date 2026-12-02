@@ -109,7 +109,7 @@ internal class SecretStore(private val prefs: SharedPreferences) {
     private val lock = Any()
 
     /** The shared key, generated on first use and replaced only when it is gone. */
-    private val keyLadder = KeyLadder(AndroidKeySource)
+    private val keyLadder = KeyLadder(AndroidKeySource())
 
     /**
      * Secrets decrypted in this process, by key. Filled on the first [read] of a

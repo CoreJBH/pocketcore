@@ -2,6 +2,98 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 30 — the 1.3.2 privacy review: four findings
+
+Built on 2026-12-02 (Asia/Seoul) from `main` at `f74d580` plus these four
+changes. A privacy review of the 1.3.1 sources asked for four things around the
+two local wallet servers, the saved wallet index and the screens: an HTTP server
+that a web page can talk to, an index a backup or a rooted shell could read, a
+queue that one socket could grow without bound, and a thumbnail Android keeps of
+the app that holds a balance. All four are implemented here. Nothing in the
+daemon, the package, the data directory or the signing changed, and the Electrum
+and Esplora servers still default to off.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.3.2 (versionCode 30) |
+| Build | `:app:assembleDebug` in this checkout (no release keystore is present here, so no release APK was produced) |
+| Debug APK | `app-debug.apk`, 17,621,420 bytes, SHA-256 `737cb63ac4f4e57d4cbd4edcf564248c07601db862fa1fd385b565d697ee82de`; `aapt2 dump badging` reports `com.corejbh.pocketcore`, versionCode 30, versionName 1.3.2 |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged, read back out of this APK and equal to the value pinned in `app/build.gradle.kts`) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17 |
+| Lint | 0 errors, 23 warnings, 3 hints in `lintDebug` (`abortOnError = true`), the same set as versionCode 29; none in a file this build changed |
+| Unit tests | 618 passing in `testDebugUnitTest`, 0 failures, 0 skipped, 7 of them against a real Bitcoin Core 29.0.0 on regtest (4 Esplora, 3 Electrum); 591 before this build, 27 of them new here, in `EsploraHttpTest` (8), `EsploraServerTest` (2), `EsploraRouterTest` (1), `ElectrumServerTest` (1), `ElectrumIndexStoreTest` (12) and `ScreenPrivacyTest` (3) |
+
+The checks that ran were `:app:testDebugUnitTest` with `POCKETCORE_LIVE_BITCOIND`
+set (618 tests), `:app:lintDebug` (0 errors) and `:app:assembleDebug`;
+`verify-english.py` reports nothing new (the Korean summary at the end of
+`PRIVACY.md` is the one intended exception, unchanged since versionCode 21). The
+debug build needs `ANDROID_USER_HOME=/workspace/.android` in this container for
+the reasons recorded under versionCode 14 - the flags live in the build command,
+not in the repository. Lint needed one more flag in this container: with the
+default 2 GiB daemon heap the Gradle daemon died during `lintAnalyzeDebug` on a
+3 GB machine, so it was run with `--max-workers=1` and
+`-Dorg.gradle.jvmargs=-Xmx1400m`; the report above is that run.
+
+### The four findings
+
+**1. The Esplora port was readable by a web page, and writable by one.** The
+listener is on `127.0.0.1`, which every app and every page in the phone's browser
+can reach. Two requests were answered that none of the app's own wallets would
+send: a page on a domain that resolves to 127.0.0.1 (DNS rebinding) fetched
+`http://<its own name>:3000/...`, and the browser sent that name in `Host` - so the
+server told a stranger's page about the user's balances and history - and a page
+posted to `http://127.0.0.1:3000/tx`, which it could not read but which still
+broadcast. `EsploraAccess` (in `EsploraHttp.kt`) now refuses, with 403 and the
+reason, any request whose `Host` is missing or is not `127.0.0.1`, `localhost` or
+`[::1]` (case-insensitively, with or without a port, and only a real port), and
+any request that carries an `Origin` which is not loopback - `Origin: null`
+included. The gate is applied by the reader and again by `EsploraRouter.handle`,
+the reader closes the connection after the refusal, and `phrase(403)` is
+`Forbidden`.
+
+**2. The saved wallet index was plaintext, and a backup candidate.**
+`files/electrum/index-<network>.json` held the wallet's scripthashes, its unspent
+outputs with their amounts, the transactions it referenced and the block hashes
+it followed - in the clear, under a name that says what it is. It is now sealed
+with AES-256-GCM under its own Android Keystore entry
+(`pocketcore-electrum-index`), through the same `KeyLadder` the secrets use, in
+an envelope that begins `PCIX1:` so a sealed file and a plaintext one are never
+confused (`KeystoreIndexSealer`). `ElectrumIndexStore` owns the file, the atomic
+temp-file-and-rename write, and the migration: a plaintext index from an earlier
+build is read once and re-sealed in place, and a Keystore that cannot seal
+anything right now writes nothing at all - the index is never put on disk in the
+clear, so the previous file stays and the next save tries again. The sealer is
+behind `IndexSealer`, so the store, the envelope and the migration are unit
+tested on the JVM with a reversible test sealer and with a real AES-256-GCM key
+over a fake `KeySource`. `data_extraction_rules.xml` excludes
+`domain="file" path="electrum"` from both `<cloud-backup>` and
+`<device-transfer>` (there is no `backup_rules.xml`; `allowBackup` is false and
+this attribute is the app's own statement).
+
+**3. One Electrum connection could grow suspended coroutines without a bound.**
+`dispatch()` launched a coroutine per line before taking a `dispatchPermits`
+permit, so a client that wrote faster than the node answered accumulated one
+suspended coroutine per line between its socket and the 16 in-flight cap.
+Each connection now takes a slot from `Semaphore(MAX_QUEUED_PER_CONNECTION = 64)`
+on the reader thread before launching, and a line past it is answered at once
+with an error (`this connection already has 64 requests waiting...`) instead of
+being queued; the slot is released when that line has been answered. 64
+connections at 64 each is the ceiling - 4096 coroutines - and the test drives a
+real socket with 65 pipelined requests against a backend held on a latch: the
+65th is answered with the error while the node is held, and all 64 are answered
+when it lets go.
+
+**4. A balance could sit in the recent-apps thumbnail.** Nothing stopped Android
+from keeping a picture of the app, and a screenshot or a screen recorder could
+take the descriptor or the balance off the screen. `MainActivity` now sets
+`FLAG_SECURE` on the window before the first frame and follows the setting - the
+default is on, so a phone whose owner never opens SETTINGS is protected - and
+SETTINGS carries a `Hide screens from recent apps` switch under Privacy that the
+activity applies in place, with no restart. `screenPrivacy` is stored in
+`NodeSettings` (`screen_privacy`, default true) and read through the state the
+activity already watches, so the switch and the window cannot disagree.
+
 ## versionCode 29 — the 1.3.1 review: nine findings
 
 Built on 2026-12-02 (Asia/Seoul) from `main` at `b897032`. A code review of the

@@ -52,6 +52,15 @@ class EsploraRequest(
 class EsploraFailure(val status: Int, message: String) : Exception(message) {
     companion object {
         fun badRequest(message: String) = EsploraFailure(400, message)
+
+        /**
+         * A request from somewhere other than this phone's own loopback names.
+         *
+         * It is refused before it is routed: the answer says which header was
+         * not this server's, because the caller that reads it is a person with
+         * `curl` debugging a wallet, not the page that sent it.
+         */
+        fun forbidden(message: String) = EsploraFailure(403, message)
         fun notFound(message: String) = EsploraFailure(404, message)
         fun methodNotAllowed(allowed: String) = EsploraFailure(405, "Only $allowed is served at this path.")
         fun unavailable(message: String) = EsploraFailure(503, message)
@@ -195,6 +204,11 @@ internal object EsploraHttp {
             headers[name] = headers[name]?.let { "$it, $value" } ?: value
         }
 
+        // Who is asking, before what they asked for: a request that a browser
+        // made on another site's behalf is refused here, where the headers still
+        // exist, rather than answered and then ignored by that browser.
+        EsploraAccess.requireAllowed(headers)
+
         val length = when {
             contentLength == null -> 0
             contentLength.all { it in '0'..'9' } && contentLength.isNotEmpty() -> {
@@ -301,6 +315,7 @@ internal object EsploraHttp {
     fun phrase(status: Int): String = when (status) {
         200 -> "OK"
         400 -> "Bad Request"
+        403 -> "Forbidden"
         404 -> "Not Found"
         405 -> "Method Not Allowed"
         413 -> "Payload Too Large"
@@ -308,5 +323,138 @@ internal object EsploraHttp {
         501 -> "Not Implemented"
         503 -> "Service Unavailable"
         else -> if (status in 200..299) "OK" else "Error"
+    }
+}
+
+/**
+ * Who is allowed to ask this server anything: only a client that addressed it by
+ * one of its own loopback names, and only a page that is itself on loopback.
+ *
+ * **The port is on 127.0.0.1, which is not the same as private** (versionCode
+ * 30). Every app on the phone can reach it, and so can a web page in the phone's
+ * browser, in two ways that this gate closes:
+ *
+ *  - **DNS rebinding.** A page on `evil.example` resolves that name to 127.0.0.1
+ *    after a short TTL, and then fetches `http://evil.example:3000/...`. The
+ *    request arrives on loopback, but the browser sends the name it was given in
+ *    `Host`, so a server that only checks the socket's address answers a
+ *    stranger's page about the user's balances and history. `Host` is therefore
+ *    checked against the names this server is actually reachable by -
+ *    `127.0.0.1`, `localhost` and `[::1]`, with or without a port - and a
+ *    request without a `Host` header at all is refused too: HTTP/1.1 requires
+ *    one, and the only clients that omit it are ones written to look like
+ *    something they are not.
+ *  - **Cross-origin requests.** A page can also POST to
+ *    `http://127.0.0.1:3000/tx` directly. It cannot read the answer - that is
+ *    what CORS is for - but the request still runs, and `POST /tx` is the one
+ *    endpoint whose effect is a broadcast. A browser states where such a request
+ *    came from in `Origin`, so any request that carries an `Origin` which is not
+ *    loopback is refused. `Origin: null` (a sandboxed frame, a `file://` page) is
+ *    not loopback either and is refused with it. A wallet does not send `Origin`;
+ *    a request without one is judged on its `Host` alone.
+ *
+ * A refusal is a 403 with the reason in the body, and the connection ends with
+ * it: after this the framing of the exchange is not worth trusting.
+ */
+internal object EsploraAccess {
+
+    private const val HOST = "host"
+    private const val ORIGIN = "origin"
+
+    /** The names this server is reachable by, lower-cased, IPv6 in brackets. */
+    private val LOOPBACK_HOSTS = setOf("127.0.0.1", "localhost", "[::1]")
+
+    /**
+     * Throws [EsploraFailure] with 403 unless the request addressed this server
+     * by a loopback name and did not come from another site's page.
+     *
+     * Keys are matched without case: the parser lower-cases them, and a caller
+     * that builds a request by hand should not have to know that.
+     */
+    fun requireAllowed(headers: Map<String, String>) {
+        val host = value(headers, HOST)?.trim()
+        if (host.isNullOrEmpty()) {
+            throw EsploraFailure.forbidden(
+                "The request carries no Host header. This server is reached at 127.0.0.1, localhost or [::1]."
+            )
+        }
+        if (!isLoopbackHost(host)) {
+            throw EsploraFailure.forbidden(
+                "\"$host\" is not a name this server answers to. It listens on 127.0.0.1, localhost and [::1] only."
+            )
+        }
+        val origin = value(headers, ORIGIN)?.trim()
+        if (!origin.isNullOrEmpty() && !isLoopbackOrigin(origin)) {
+            throw EsploraFailure.forbidden(
+                "A page from \"$origin\" may not call this server. Only a page served from loopback may."
+            )
+        }
+    }
+
+    /**
+     * True when [raw] names one of this server's loopback hosts, with or without
+     * a port: `127.0.0.1`, `localhost:3000`, `[::1]:3000` and `[::1]` are all
+     * this phone talking to itself; `127.0.0.1.evil.example` and `::1` are not.
+     *
+     * The port, when present, has to be a real one: a value the browser would
+     * never have sent is a value this test does not have to accept, and parsing
+     * it strictly keeps `localhost:3000@evil.example` from passing as a host with
+     * a port.
+     */
+    fun isLoopbackHost(raw: String): Boolean {
+        val value = raw.trim().lowercase()
+        if (value.isEmpty()) return false
+        return if (value.startsWith("[")) {
+            // IPv6 in a Host header is always bracketed; the bracket has to close
+            // and the only thing allowed after it is a port.
+            val end = value.indexOf(']')
+            if (end < 0) return false
+            val rest = value.substring(end + 1)
+            if (rest.isNotEmpty() && !isPort(rest)) return false
+            value.substring(0, end + 1) in LOOPBACK_HOSTS
+        } else {
+            val colon = value.indexOf(':')
+            val host = if (colon >= 0) value.substring(0, colon) else value
+            // Two colons in an unbracketed value is a bare IPv6 address, which a
+            // Host header does not carry, or an injection; either way not ours.
+            if (colon >= 0 && (value.indexOf(':', colon + 1) >= 0 || !isPort(value.substring(colon)))) {
+                return false
+            }
+            host in LOOPBACK_HOSTS
+        }
+    }
+
+    /**
+     * True when [raw] is `http`/`https` on a loopback host: `http://127.0.0.1`,
+     * `https://localhost:3000`, `http://[::1]:3000`.
+     *
+     * An origin is a scheme, a host and a port and nothing else, so a value with
+     * a path, a query, user information (`http://127.0.0.1@evil.example`) or any
+     * other scheme is not an origin this server was called from.
+     */
+    fun isLoopbackOrigin(raw: String): Boolean {
+        val value = raw.trim().lowercase()
+        val schemeEnd = value.indexOf("://")
+        if (schemeEnd <= 0) return false
+        val scheme = value.substring(0, schemeEnd)
+        if (scheme != "http" && scheme != "https") return false
+        val authority = value.substring(schemeEnd + 3)
+            .substringBefore('/')
+            .substringBefore('?')
+            .substringBefore('#')
+        if (authority.isEmpty() || authority.contains('@')) return false
+        return isLoopbackHost(authority)
+    }
+
+    /** The value of one header, matched without case. */
+    private fun value(headers: Map<String, String>, name: String): String? =
+        headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+
+    /** True for `:port` with a real port number after it. */
+    private fun isPort(text: String): Boolean {
+        if (!text.startsWith(':')) return false
+        val digits = text.substring(1)
+        if (digits.isEmpty() || digits.length > 5 || digits.any { it !in '0'..'9' }) return false
+        return digits.toInt() <= 65535
     }
 }

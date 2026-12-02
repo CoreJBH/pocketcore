@@ -817,6 +817,30 @@ object NodeController {
     }
 
     /**
+     * Stores the screen privacy setting (`FLAG_SECURE`, on by default).
+     *
+     * The window itself belongs to the activity, which watches the settings and
+     * applies the change as soon as it is published - so this only writes the
+     * choice and says what it now means. Nothing restarts: the flag is a
+     * property of the window, not of the node (versionCode 30).
+     */
+    fun setScreenPrivacy(enabled: Boolean) {
+        scope.launch {
+            awaitSettings()
+            settings.setScreenPrivacy(enabled)
+            _state.update {
+                it.copy(
+                    message = if (enabled) {
+                        "Screen privacy on. This app is hidden from recent apps and screenshots."
+                    } else {
+                        "Screen privacy off. Screens can be captured again."
+                    }
+                )
+            }
+        }
+    }
+
+    /**
      * Wi-Fi, charger or network change: refresh the label and re-check the gate.
      *
      * [signature] identifies the connectivity state the callback saw

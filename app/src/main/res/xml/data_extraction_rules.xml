@@ -22,9 +22,17 @@
         <exclude domain="sharedpref" path="." />
         <!-- The daemon's datadir, conf, snapshots and logs. -->
         <exclude domain="file" path="node" />
+        <!-- The local wallet servers' index (versionCode 30). It is sealed with
+             a Keystore key that never leaves this phone, so a copy is unreadable
+             anyway - but it is also a description of the user's coins, and it
+             is rebuilt by a scan in minutes, so it is not worth carrying to
+             another device or to a cloud the key cannot follow it into. -->
+        <exclude domain="file" path="electrum" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="." />
         <exclude domain="file" path="node" />
+        <!-- See the cloud-backup entry above. -->
+        <exclude domain="file" path="electrum" />
     </device-transfer>
 </data-extraction-rules>

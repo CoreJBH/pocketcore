@@ -53,6 +53,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  * server - each of them waits on the node, and an unbounded launch per request
  * was a way to queue thousands of RPCs behind a 200-byte line.
  *
+ * The queue itself is bounded too (versionCode 30): one connection may have at
+ * most [MAX_QUEUED_PER_CONNECTION] requests waiting for an answer, and a line
+ * past that is answered with an error instead of a coroutine. The in-flight cap
+ * alone was not enough - a client that writes faster than the node answers put
+ * one suspended coroutine per line between its socket and that cap.
+ *
  * **Lifecycle.** [start] binds and returns the port that was actually opened;
  * [stop] closes the listening socket and every client socket, which is what ends
  * the accept loop and releases the port. Nothing here outlives the object: when
@@ -241,6 +247,17 @@ class ElectrumServer(
         /** scripthash -> the last status this connection was told. */
         private val subscriptions = Collections.synchronizedMap(HashMap<String, String>())
 
+        /**
+         * How many of this connection's requests may be waiting for an answer.
+         *
+         * One slot is taken per line read and given back when that line has been
+         * answered, so this is the ceiling on coroutines the connection can
+         * create: without it a client that writes faster than the node answers
+         * queued a coroutine per line, and the socket, not the node, decided how
+         * much memory the app used.
+         */
+        private val queued = Semaphore(MAX_QUEUED_PER_CONNECTION)
+
         @Volatile private var headersSubscribed = false
         @Volatile private var lastHeaderHeight: Long = -1L
 
@@ -338,9 +355,32 @@ class ElectrumServer(
             val id: Any = if (request.has("id")) request.opt("id") ?: JSONObject.NULL else JSONObject.NULL
             val method = request.optString("method", "")
             val params = request.optJSONArray("params") ?: JSONArray()
+            // A pipelined line takes a slot on this connection before a coroutine
+            // is launched for it. Past the cap the request is answered at once
+            // and no coroutine is left waiting: an Electrum client that streams
+            // lines faster than this phone can answer them used to grow one
+            // suspended coroutine per line, all of them waiting for
+            // [dispatchPermits] while the socket fed them (versionCode 30).
+            if (!queued.tryAcquire()) {
+                write(
+                    errorResponse(
+                        id,
+                        ElectrumError.SERVER,
+                        "this connection already has $MAX_QUEUED_PER_CONNECTION requests waiting; " +
+                            "send the next one after this one is answered"
+                    )
+                )
+                return
+            }
             scope.launch {
-                dispatchPermits.withPermit {
-                    answer(id, method, params)
+                try {
+                    dispatchPermits.withPermit {
+                        answer(id, method, params)
+                    }
+                } finally {
+                    // Released whether the answer was written, failed or was
+                    // cancelled with the connection: the slot is the coroutine.
+                    queued.release()
                 }
             }
         }
@@ -508,6 +548,20 @@ class ElectrumServer(
 
         /** Requests answered at once across the server; the rest wait a turn. */
         const val MAX_IN_FLIGHT = 16
+
+        /**
+         * Requests one connection may have waiting for an answer.
+         *
+         * A wallet that pipelines its first requests - a header subscription, a
+         * handful of scripthash subscriptions, their histories - sends a few
+         * dozen lines before it reads anything, so the cap has to be above that.
+         * Past it the line is answered with an error instead of being queued,
+         * which is the difference between a bounded server and one that a single
+         * socket can make allocate without a limit: 64 connections at this cap
+         * is 4096 coroutines at worst, each of them waiting on the node rather
+         * than on the socket.
+         */
+        const val MAX_QUEUED_PER_CONNECTION = 64
 
         /**
          * Longest line this server will read.
