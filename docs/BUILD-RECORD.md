@@ -17,7 +17,10 @@ and Esplora servers still default to off.
 | --- | --- |
 | Package | `com.corejbh.pocketcore` |
 | Version | 1.3.2 (versionCode 30) |
-| Build | `:app:assembleDebug` in this checkout (no release keystore is present here, so no release APK was produced) |
+| Release | <https://github.com/CoreJBH/pocketcore/releases/tag/v1.3.2>, published 2026-12-02 (Asia/Seoul) from `main` at `729e39d` |
+| Release APK | `pocketcore-v1.3.2-vc30.apk`, 8,607,639 bytes, SHA-256 `84dff280f284eb0640665762d474aae1b9710e78b9610c256ecf185704f56994`; read back out of the published asset: `aapt2 dump badging` reports `com.corejbh.pocketcore`, versionCode 30, versionName 1.3.2, `zipalign -c 4` passes, and the signer is the release certificate below |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; read back out of the published APK's v2 signing block) |
+| Build | `:app:assembleDebug` in this checkout (no release keystore is present here, so no release APK was produced; the published APK above was built and signed by the release workflow) |
 | Debug APK | `app-debug.apk`, 17,621,420 bytes, SHA-256 `737cb63ac4f4e57d4cbd4edcf564248c07601db862fa1fd385b565d697ee82de`; `aapt2 dump badging` reports `com.corejbh.pocketcore`, versionCode 30, versionName 1.3.2 |
 | Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged, read back out of this APK and equal to the value pinned in `app/build.gradle.kts`) |
 | Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17 |
