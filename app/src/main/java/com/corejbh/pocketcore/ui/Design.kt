@@ -410,11 +410,13 @@ fun QuickChip(
  * The chain track under the NODE hero: the last few block tiles, the newest lit,
  * and a hairline that fills as the chain is verified.
  *
- * A new block slides the row left by one tile instead of replacing it: the
- * heights on screen are the same three tiles that were there a moment ago, plus
- * one that arrived, which is what "another block" looks like. While the node is
- * still verifying, the fill under the tiles follows verification progress, so
- * the track answers "how far is it" as well as "is it alive".
+ * A new block slides the row left by one tile instead of replacing it: three of
+ * the heights on screen are the ones that were there a moment ago, and one has
+ * arrived, which is what "another block" looks like. The incoming row travels
+ * exactly one tile (the row's width over [TILE_COUNT]) so the shared tiles land
+ * where they already were. While the node is still verifying, the fill under the
+ * tiles follows verification progress, so the track answers "how far is it" as
+ * well as "is it alive".
  */
 @Composable
 fun BlockTrack(
@@ -446,10 +448,10 @@ fun BlockTrack(
                 targetState = blocks,
                 transitionSpec = {
                     (
-                        slideInHorizontally(tween(460)) { width -> width / 2 } +
+                        slideInHorizontally(tween(460)) { width -> width / TILE_COUNT } +
                             fadeIn(tween(280))
                     ).togetherWith(
-                        slideOutHorizontally(tween(460)) { width -> -width / 2 } +
+                        slideOutHorizontally(tween(460)) { width -> -width / TILE_COUNT } +
                             fadeOut(tween(280))
                     )
                 },
