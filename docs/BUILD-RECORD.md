@@ -2,6 +2,119 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 33 — a flag for every country, and water that keeps moving
+
+Built on 2026-12-05 (Asia/Seoul) from `main` at `f777539`, one commit on top of
+the 1.4.1 documentation commit `33904bd`. Two defects are fixed and nothing else
+moves: the peer list printed a two-letter badge for every country it could not
+draw, and the pulse card's frame loop ended on the first frame the thermal guard
+thinned out instead of holding 30 fps.
+
+The diff `33904bd..f777539` touches five files: `ui/Flags.kt` (+826/-21, the
+country table and its drawing), `ui/LivePulseCard.kt` (+32/-6, `SeaFrames`),
+`ui/PeerFlagsTest.kt` (+100/-21, reads the codes out of the bundled asset),
+`ui/WaveSeaTest.kt` (+62, the guard's frame arithmetic) and the
+`versionCode`/`versionName` pair in `app/build.gradle.kts`. No file under
+`core/`, `electrum/`, `esplora/`, the service, the manifest, the resources, the
+daemon build or any other screen changed, so the RPC and P2P ports, the two
+loopback servers, the thermal guard, the sync profiles and the AssumeUTXO
+handling are the same code as versionCode 32, and the screen's design, palette,
+spacing, typography and 20x14 dp flag size are untouched.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.4.2 (versionCode 33) |
+| Release | <https://github.com/CoreJBH/pocketcore/releases/tag/v1.4.2>, published 2026-12-05 (Asia/Seoul) from `main` at `f777539` |
+| Release APK | `pocketcore-v1.4.2-vc33.apk`, 8,648,359 bytes, SHA-256 `592372d5dea1dcedc4938686624f968257ba8f6e2ea0bc860ce4e8555e47a0c3`; read back out of the published asset: `aapt2 dump badging` reports `com.corejbh.pocketcore`, versionCode 33, versionName 1.4.2, minSdk 26, targetSdk 36, `zipalign -c 4` passes, and the signer is the release certificate below |
+| Bundle | `pocketcore-v1.4.2-vc33.aab`, 10,514,313 bytes, SHA-256 `fd855bdbdfdc515dd0c46963b25597508923eec8fc474f788baf0c7dd4d1ebbf`, signed with the same certificate (`keytool -printcert -jarfile`); attached to the release, not uploaded to Play - `alpha` keeps the versionCode 22 bundle in its private test |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; identical to the `v1.4.1` and `v1.4.0` APKs, read back out of the published file's v2 signing block) |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged, read back out of this APK, equal to the value pinned in `app/build.gradle.kts`) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17, Kotlin 2.0.21 |
+| Lint | 0 errors, 23 warnings, 3 hints in `lintDebug` (`abortOnError = true`), the same set as versionCode 32; none in a file this build changed |
+| Unit tests | 626 passing in `testDebugUnitTest`, 0 failures, 0 skipped; 618 before this build: `PeerFlagsTest` grew from 4 cases to 7 (the bundled asset read directly, the five ISO codes the dataset lacks, the hand-drawn 24, the ink palette) and `WaveSeaTest` gained 4 (30 frames of a 60 Hz second, the skip keeps the loop alive, a skipped frame never ends it even when the water would settle, no guard draws every frame). No `bitcoind` is installed in this container, so the live-node tests that need `POCKETCORE_LIVE_BITCOIND` were not in the run |
+
+The checks that ran were `:app:testDebugUnitTest` (626 tests), `:app:lintDebug`
+(0 errors), `:app:assembleRelease` and `:app:bundleRelease` with the existing
+release keystore. The APK build used
+`--no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx1200m -XX:MaxMetaspaceSize=384m"`
+and `-Dkotlin.daemon.jvm.options=-Xmx512m`, the same flags as versionCode 32. In
+this container `:app:bundleRelease` then failed inside
+`PackageBundleTask$BundleToolWorkAction` with `java.lang.OutOfMemoryError` at
+`-Xmx1200m`; the same task run on its own with
+`-Dorg.gradle.jvmargs="-Xmx2200m -XX:MaxMetaspaceSize=512m"` produced the bundle
+from the identical inputs. The flags live in the build command, not in the
+repository. The published files were read back after upload, not taken on the
+release notes' word: `gh release download v1.4.2` fetched all three assets,
+`sha256sum -c SHA256SUMS.txt` reports `OK` for both, `aapt2 dump badging` reads
+back `com.corejbh.pocketcore`, versionCode 33, versionName 1.4.2, `apksigner
+verify --print-certs` reports the release certificate above as the only signer,
+`zipalign -c 4` passes, and `lib/arm64-v8a/libbitcoind.so` extracted from the
+downloaded APK hashes to the pinned daemon above.
+
+### What changed
+
+- **Flags: 250 codes, 27 structures, ten marks.** `FlagStyle` keeps the 24
+  countries versionCode 32 drew by hand, with their exact geometry. Everything
+  else comes from `FLAG_TABLE`: one row per code, 226 of them, being the 245
+  codes in `assets/ipv4_country.bin` minus the 24 hand-drawn ones plus CC, CX,
+  EH, NF and TF - the five ISO codes the DB-IP dataset has no address for. A row
+  names a structure (`SOLID`, `H2`-`H6`, `H3_TALL`, `V2`, `V3`, `NORDIC`,
+  `CROSS`, `CANTON_CROSS`, `CANTON_STRIPES`, `JACK_CANTON`, `HOIST_TRIANGLE`,
+  `BOTTOM_TRIANGLE`, `DIAGONAL`, `DIAGONAL_STRIPES`, `SALTIRE`, `QUARTERED`,
+  `QUARTERED_CROSS`, `PENNANT`, `Y_SHAPE`, `RAYS`, `SERRATED_HOIST`,
+  `TRAPEZOID_HOIST`, `HOIST_BAR`), the order of the three palette inks down its
+  parts, and optionally one of ten marks (`STAR`, `STARS_FOUR`, `STARS_CLUSTER`,
+  `DISC`, `CRESCENT`, `CRESCENT_STAR`, `SHIELD`, `DIAMOND`, `SUN`, `CROSS`) at a
+  spot (`CENTER`, `CANTON`, `HOIST`, `TOP`, `FLY`). A short ink string repeats,
+  so `SOLID` is one letter and `H6` is two. A mark whose colour matches the ink
+  it lands on is repainted, which a script checked across all 226 rows: no row
+  now draws a badge at less than a visible contrast against what is under it.
+  `null`, `""`, one-letter strings, `ZZ` and `XX` still fall back to the letters,
+  and the badge's own look is unchanged.
+- **The sea's loop survives a throttled frame.** In `LivePulseCard.kt` the frame
+  callback used to `return@withFrameNanos` on a frame the 33 ms throttle skipped,
+  which left `animating` false and ended the loop; the effect restarted with the
+  next one-second sample at a zero step, so the water never advanced while the
+  thermal guard was on. `SeaFrames.step` now returns "keep going" for a skipped
+  frame and only lets `motion.advance`'s answer end the loop on a frame it
+  actually draws. The wave's shape, amplitude, colours, the three sines, the
+  64 ms frame clamp and the 33 ms window are unchanged.
+
+### What was reviewed, and what it found
+
+The diff `33904bd..f777539` was read against the points this release is judged
+on - the 1.4.1 drawings untouched byte for byte, the design files and the
+20x14 dp flag size untouched, no `BlendMode` and no API above 26, no ink string
+the palette cannot paint, the fallback still only for codes nobody can place,
+the frame loop still cancelled with the card and gated on its visibility, and no
+non-English character or brand text in an added line. No Critical or High defect
+was found. To look at all 226 table rows at once, a throwaway renderer outside
+the repository mirrored the drawing fractions at four times the flag's size and
+laid the rows out as one image; that is what turned up the two Medium findings,
+both fixed before the build:
+
+- **A mark painted in the ink under it.** The first pass coloured ten marks from
+  the row's own ink order, which on a bright field or a bright band put a cyan
+  shield on a sky band or a navy star on a navy triangle: 84 rows drew a badge
+  at less than a visible contrast. Every row's mark
+  is now repainted against the ink it actually lands on, and the renderer's
+  check reports no row below a visible contrast.
+- **Rows for structures no row used, and a row that was not a country.** The
+  first pass left three structures unreferenced (`PALE`, `UNION_JACK`,
+  `DIAMOND_DISC`) and one placeholder row keyed `CA_PALE_UNUSED`; all four are
+  gone, and the table now holds exactly the 226 codes that are not drawn by hand.
+
+What remains, stated rather than hidden: 44 groups totalling 100 codes draw the
+same structure with the same inks, the largest being the six blue ensigns that
+carry a badge (AI, KY, MS, PN, TC, VG) and four red-white-blue tribands with a
+centre emblem (BO, IQ, PY, RS). The palette has three colours, several real
+flags differ only in shade (RO and TD, ID and MC, BH and QA, TN and TR), and the
+country name is printed on the row beside the flag: the drawing is an identifier
+at 20x14 dp, not a reproduction. Grouping by hand-drawn country was deliberate -
+the 24 flags from versionCode 32 keep their geometry, so DE and EE, which share
+a three-band structure, stay distinguishable.
+
 ## versionCode 32 — the 1.4.1 pass back to the approved design
 
 Built on 2026-12-05 (Asia/Seoul) from `main` at `9895eb0`, three commits
