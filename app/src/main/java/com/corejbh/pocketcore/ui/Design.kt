@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -396,8 +397,8 @@ fun QuickChip(
  * A new block slides the row left by one tile instead of replacing it: three of
  * the heights on screen are the ones that were there a moment ago, and one has
  * arrived, which is what "another block" looks like. The incoming row travels
- * exactly one tile (the row's width over [TILE_COUNT]) so the shared tiles land
- * where they already were.
+ * exactly one tile plus one dash so the shared tiles land where they already
+ * were.
  *
  * The tiles carry the whole height of the block they stand for - 978,835 and not
  * 835: the figure is the chain's own number, and a shortened one reads as a
@@ -416,6 +417,11 @@ fun BlockTrack(
     blocks: Long,
     modifier: Modifier = Modifier
 ) {
+    // One step of the track is one tile plus one connector, which is a quarter
+    // of the row plus a quarter of a dash: measured here because the tiles are
+    // weighted and the dashes are not.
+    val density = LocalDensity.current
+    val connectorPx = with(density) { CONNECTOR_WIDTH.roundToPx() }
     Column(modifier.fillMaxWidth()) {
         if (blocks <= 0L) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -429,10 +435,10 @@ fun BlockTrack(
                 targetState = blocks,
                 transitionSpec = {
                     (
-                        slideInHorizontally(tween(460)) { width -> width / TILE_COUNT } +
+                        slideInHorizontally(tween(460)) { width -> (width + connectorPx) / TILE_COUNT } +
                             fadeIn(tween(280))
                     ).togetherWith(
-                        slideOutHorizontally(tween(460)) { width -> -width / TILE_COUNT } +
+                        slideOutHorizontally(tween(460)) { width -> -(width + connectorPx) / TILE_COUNT } +
                             fadeOut(tween(280))
                     )
                 },
