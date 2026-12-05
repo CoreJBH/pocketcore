@@ -30,7 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -259,7 +259,6 @@ private const val SEA_SPEED_BUSY = 1.60f
 @Composable
 private fun SeaWave(pulse: LivePulse, running: Boolean, reducedMotion: Boolean) {
     val motion = remember { SeaMotion() }
-    val clock = remember { mutableLongStateOf(0L) }
     val surface = remember { Path() }
     val fill = remember { Path() }
     val density = LocalDensity.current
@@ -320,12 +319,14 @@ private fun SeaWave(pulse: LivePulse, running: Boolean, reducedMotion: Boolean) 
                 }
                 lastDraw = frameNanos
                 animating = motion.advance(step.coerceIn(0f, MAX_FRAME_MS), impulse.value)
-                clock.longValue = frameNanos
             }
             if (!animating) return@LaunchedEffect
         }
     }
 
+    // The motion's amplitude and phase are snapshot state, and this draw reads
+    // both: that is how a frame of the loop reaches the screen, and it is why
+    // the loop needs no clock of its own.
     Canvas(
         Modifier
             .fillMaxWidth()
@@ -462,19 +463,23 @@ private const val WAVE_RELEASE = 0.14
 
 /**
  * The two numbers the surface keeps between frames: how far it moves, and where
- * its phase is.
- *
- * Neither is snapshot state. They are written in the frame loop and read by the
- * draw that follows it; making them state would recompose the card sixty times a
- * second for two numbers nothing in the layout uses.
+ * its phase is. The targets they ease toward are plain fields, set once per
+ * sample.
  */
 private class SeaMotion {
-    /** Share of the band the surface may move by, eased toward its target. */
-    var amplitude = 0f
+    /**
+     * Share of the band the surface may move by, eased toward its target.
+     *
+     * Both figures are snapshot state rather than plain fields: the draw reads
+     * them, so writing one is what invalidates the canvas for the next frame.
+     * They are read nowhere in the layout, so a frame repaints the water without
+     * recomposing the card around it.
+     */
+    var amplitude by mutableFloatStateOf(0f)
         private set
 
     /** Position of the wave, in radians; never wraps, so the shape is seamless. */
-    var phase = 0f
+    var phase by mutableFloatStateOf(0f)
         private set
 
     private var targetAmplitude = 0f
