@@ -84,6 +84,33 @@ private val LOG_LINE_GAP = 4.dp
 /** A frame longer than this is a pause, not a frame: do not integrate across it. */
 private const val MAX_FRAME_MS = 64f
 
+/** The longest a drawn frame may be followed by one, while the thermal guard throttles. */
+private const val THERMAL_FRAME_NANOS = 33_000_000L
+
+/**
+ * The sea's frame loop, as state.
+ *
+ * The thermal guard keeps every third frame, holding the water at 30 fps. A
+ * frame it skips is still a frame of the loop: it says "not yet", never "stop"
+ * - which is why the skip has to return true. Returning the advance's own
+ * "settled" answer there would end the loop and freeze the sea flat.
+ */
+internal class SeaFrames {
+    /** No frame drawn yet; the first one always is. */
+    private var lastDrawNanos = -1L
+
+    /**
+     * One frame: draws it when the guard allows, and answers whether the loop
+     * keeps running. [advance] moves the water and says whether it is settled.
+     */
+    fun step(reducedMotion: Boolean, frameNanos: Long, advance: () -> Boolean): Boolean {
+        val due = !reducedMotion || lastDrawNanos < 0L || frameNanos - lastDrawNanos >= THERMAL_FRAME_NANOS
+        if (!due) return true
+        lastDrawNanos = frameNanos
+        return advance()
+    }
+}
+
 /**
  * `LIVE NODE PULSE`: this node's P2P traffic, one sample a second, and the
  * messages bitcoind logged for it.
@@ -306,19 +333,18 @@ private fun SeaWave(pulse: LivePulse, running: Boolean, reducedMotion: Boolean) 
         if (!visible) return@LaunchedEffect
         motion.bind(energy, running)
         var previousFrame = 0L
-        var lastDraw = 0L
+        val frames = SeaFrames()
         while (true) {
             var animating = false
             withFrameNanos { frameNanos ->
                 val step = if (previousFrame == 0L) 0f else (frameNanos - previousFrame) / 1_000_000f
                 previousFrame = frameNanos
                 // 30 fps while the thermal guard is working: a third of the
-                // frames for water nobody is measuring.
-                if (reducedMotion && lastDraw != 0L && frameNanos - lastDraw < 33_000_000L) {
-                    return@withFrameNanos
+                // frames for water nobody is measuring. The skipped frame keeps
+                // the loop alive, or the sea would freeze instead of slow.
+                animating = frames.step(reducedMotion, frameNanos) {
+                    motion.advance(step.coerceIn(0f, MAX_FRAME_MS), impulse.value)
                 }
-                lastDraw = frameNanos
-                animating = motion.advance(step.coerceIn(0f, MAX_FRAME_MS), impulse.value)
             }
             if (!animating) return@LaunchedEffect
         }

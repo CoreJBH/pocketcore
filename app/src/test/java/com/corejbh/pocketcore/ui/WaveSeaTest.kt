@@ -1,6 +1,7 @@
 package com.corejbh.pocketcore.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.ln
@@ -163,5 +164,66 @@ class WaveSeaTest {
         val still = seaAmplitude(running = false, energy = 0f, impulse = 0f)
         assertEquals(still, seaAmplitude(false, 1f, 1f), 1e-6f)
         assertTrue("still=$still", still < seaAmplitude(true, 0f, 0f))
+    }
+
+    // --- The frame loop under the thermal guard (versionCode 33) -----------
+
+    /** 60 frames of a 60 Hz display, one second of frames. */
+    private fun oneSecondOfFrames(): List<Long> = (0 until 60).map { it * 16_666_667L }
+
+    @Test
+    fun theThermalGuardThinsTheFramesToThirtyASecond() {
+        val frames = SeaFrames()
+        var drawn = 0
+        oneSecondOfFrames().forEach { frameNanos ->
+            frames.step(reducedMotion = true, frameNanos = frameNanos) {
+                drawn++
+                true
+            }
+        }
+        assertEquals("the guard did not hold 30 fps: $drawn frames", 30, drawn)
+    }
+
+    @Test
+    fun withoutTheGuardEveryFrameDraws() {
+        val frames = SeaFrames()
+        var drawn = 0
+        oneSecondOfFrames().forEach { frameNanos ->
+            frames.step(reducedMotion = false, frameNanos = frameNanos) {
+                drawn++
+                true
+            }
+        }
+        assertEquals(60, drawn)
+    }
+
+    @Test
+    fun aThinnedOutFrameKeepsTheLoopAlive() {
+        // The 1.4.1 defect: a frame the guard skipped answered "settled", and
+        // the loop ended - the water froze flat instead of slowing to 30 fps.
+        val frames = SeaFrames()
+        var advances = 0
+        var continues = true
+        oneSecondOfFrames().forEach { frameNanos ->
+            continues = frames.step(reducedMotion = true, frameNanos = frameNanos) {
+                advances++
+                true
+            }
+        }
+        assertTrue("the loop stopped before the second was over", continues)
+        assertTrue("the water never advanced", advances > 0)
+    }
+
+    @Test
+    fun aSkippedFrameNeverEndsTheLoopEvenWhenTheWaterWouldSettle() {
+        val frames = SeaFrames()
+        // The first frame is drawn and the water is still moving.
+        assertTrue(frames.step(reducedMotion = true, frameNanos = 0L) { true })
+        // Eight milliseconds later the guard thins this frame out; the motion
+        // would have reported "settled" here, and the loop must not stop.
+        assertTrue(frames.step(reducedMotion = true, frameNanos = 8_000_000L) { false })
+        // Far enough past the drawn frame, the next one is drawn and its answer
+        // is the one that counts.
+        assertFalse(frames.step(reducedMotion = true, frameNanos = 34_000_000L) { false })
     }
 }

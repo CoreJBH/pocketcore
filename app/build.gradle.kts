@@ -548,8 +548,8 @@ android {
         // light sweep plays once for 1.15 s when the tab opens instead of looping
         // every 4.6 s. versionName moves to 1.4.1; the daemon, the package, the
         // data directory and the signing are unchanged.
-        versionCode = 32
-        versionName = "1.4.1"
+        versionCode = 33
+        versionName = "1.4.2"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary(). It is the value pinned above, which the
