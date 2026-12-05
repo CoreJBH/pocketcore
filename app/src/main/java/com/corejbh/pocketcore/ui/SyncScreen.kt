@@ -423,9 +423,12 @@ private fun ChainStateRow(chainState: ChainStateInfo, baseHeight: Long?) {
             )
         }
         SpacerH(8)
+        // A validated state keeps the blue bar: 100% of a grey bar reads as a
+        // dead one. At 0% the fraction draws nothing, so a state that has not
+        // started yet shows no filled bar either way.
         GradientProgress(
             fraction = chainState.verificationProgress,
-            active = !chainState.validated,
+            active = true,
             height = 5.dp
         )
         SpacerH(6)

@@ -548,8 +548,16 @@ android {
         // light sweep plays once for 1.15 s when the tab opens instead of looping
         // every 4.6 s. versionName moves to 1.4.1; the daemon, the package, the
         // data directory and the signing are unchanged.
-        versionCode = 33
-        versionName = "1.4.2"
+        // versionCode 34: the chain state bar at 100%. A validated state turned
+        // `active` off, and GradientProgress paints an inactive bar in the
+        // faint grey, so a finished chain state read as a dead grey stripe on
+        // the SYNC hero. The bar is now always the blue-to-cyan gradient; at 0%
+        // the fraction draws nothing, so a state that has not started is
+        // unchanged. One argument in SyncScreen.kt, nothing else. versionName
+        // moves to 1.4.3; the daemon, the package, the data directory and the
+        // signing are unchanged.
+        versionCode = 34
+        versionName = "1.4.3"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary(). It is the value pinned above, which the
