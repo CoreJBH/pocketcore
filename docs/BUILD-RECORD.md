@@ -2,6 +2,70 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 34 — a validated chain state keeps its bar
+
+Built on 2026-12-05 (Asia/Seoul) from `main` at `0e33b6e`, one commit on top of
+the 1.4.2 documentation commit `d8c9944`. One defect is fixed and nothing else
+moves: the SYNC hero's per-chain-state progress bar was painted in the faint grey
+as soon as that state validated, so a finished state read as a dead stripe under
+its own `100.0%`.
+
+The diff `d8c9944..0e33b6e` touches two files: `ui/SyncScreen.kt` (+4/-1,
+`ChainStateRow`'s `GradientProgress` argument and a comment) and
+`app/build.gradle.kts` (+10/-2, the `versionCode`/`versionName` pair and its
+record comment). No file under `core/`, `electrum/`, `esplora/`, the service, the
+manifest, the resources, the daemon build or any other screen changed, so the RPC
+and P2P ports, the two loopback servers, the thermal guard, the sync profiles,
+the AssumeUTXO handling and every other surface are the same code as versionCode
+33.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.4.3 (versionCode 34) |
+| Release | <https://github.com/CoreJBH/pocketcore/releases/tag/v1.4.3>, published 2026-12-05 (Asia/Seoul) from `main` at `0e33b6e` |
+| Release APK | `pocketcore-v1.4.3-vc34.apk`, 8,648,355 bytes, SHA-256 `ef8de58ea271a9045691e41cad5e506a33b843b13c79a7f2d8bae0f8bc01ec6d`; read back out of the published asset: `aapt2 dump badging` reports `com.corejbh.pocketcore`, versionCode 34, versionName 1.4.3, minSdk 26, targetSdk 36, `zipalign -c 4` passes, and the signer is the release certificate below |
+| Bundle | `pocketcore-v1.4.3-vc34.aab`, 10,514,322 bytes, SHA-256 `cdb24ff8c9fbea83f803a576933e48f0942d9e29c37e980877db4eb03542efad`, signed with the same certificate (`keytool -printcert -jarfile`); attached to the release, not uploaded to Play - `alpha` keeps the versionCode 22 bundle in its private test |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; identical to the `v1.4.2` and `v1.4.1` APKs, read back out of the published file's v2 signing block) |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged, read back out of this APK, equal to the value pinned in `app/build.gradle.kts`) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17, Kotlin 2.0.21 |
+| Lint | 0 errors, 23 warnings, 3 hints in `lintDebug` (`abortOnError = true`), the same set as versionCode 33; none in a file this build changed |
+| Unit tests | 626 tests, 0 failures, 0 errors, 0 skipped (the same count as versionCode 33; the live-node suites that need `POCKETCORE_LIVE_BITCOIND` did not run in this container) |
+| Build memory | This container has 2 vCPUs and 3.9 GiB of RAM. The first `:app:assembleRelease` with the project's default `-Xmx2048m` and `org.gradle.parallel=true` had its Gradle daemon killed during `minifyReleaseWithR8`; the APK was then built with `--no-parallel -Dorg.gradle.workers.max=1 -Dorg.gradle.jvmargs=-Xmx1300m`, and the bundle, which needs more heap, with the same isolation and `-Xmx2200m` |
+
+### What changed
+
+- **The bar stays blue at 100%.** `ChainStateRow` drew each chain state's bar as
+  `GradientProgress(fraction = verificationProgress, active = !validated)`, and
+  an inactive bar is `PocketColors.Faint`. The dot beside the state name already
+  stops breathing when the state validates; turning the bar grey as well meant
+  that the one state a user waiting for sync most wants to see finish went from a
+  full blue-to-cyan gradient to a full grey stripe at the moment it did. The
+  argument is now `active = true`. At 0% the fraction draws nothing, so a state
+  that has not started shows the empty track it always did, and the hero bar
+  under the chain list (driven by `state.progress` and the node status) is
+  untouched.
+
+### How it was checked
+
+- `:app:testDebugUnitTest` - 626 tests, 0 failures, 0 errors, 0 skipped.
+- `:app:lintDebug` - 0 errors, 23 warnings, 3 hints, the same set as versionCode
+  33 and none of them in `SyncScreen.kt`.
+- `:app:assembleRelease` and `:app:bundleRelease` signed with
+  `keystore/pocketcore-release.jks`; `apksigner verify --print-certs` reports the
+  release certificate as the APK's only signer, the AAB carries the same
+  certificate under `keytool -printcert -jarfile`, and `zipalign -c 4` passes.
+- The published assets were downloaded again from the release and re-read:
+  `pocketcore-v1.4.3-vc34.apk` hashes to the value above, `aapt2 dump badging`
+  gives `com.corejbh.pocketcore`, versionCode 34, versionName 1.4.3,
+  `apksigner verify --print-certs` reports the release certificate above as the
+  only signer, `zipalign -c 4` passes, and `lib/arm64-v8a/libbitcoind.so`
+  extracted from the downloaded APK hashes to the pinned daemon above.
+- Not checked on a handset: this container builds and inspects the APK but has no
+  emulator or device, so the bar itself was verified by the diff and the build,
+  not by a screenshot. Installing it over versionCode 33 on a node whose chain
+  state has validated shows the bar stay blue.
+
 ## versionCode 33 — a flag for every country, and water that keeps moving
 
 Built on 2026-12-05 (Asia/Seoul) from `main` at `f777539`, one commit on top of
