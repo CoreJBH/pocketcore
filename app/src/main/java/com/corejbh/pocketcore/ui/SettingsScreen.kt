@@ -1,6 +1,7 @@
 package com.corejbh.pocketcore.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -122,7 +123,15 @@ fun SettingsScreen(
         SpacerH(12)
         DescriptorCard(scan, state)
 
-        SpacerH(12)
+        SpacerH(18)
+        SectionLabel("Local wallet servers (127.0.0.1)")
+        SpacerH(6)
+        Muted(
+            "Two loopback servers a wallet on this phone can connect to. Both answer only " +
+                "while the node runs, and neither leaves the phone.",
+            color = PocketColors.Faint
+        )
+        SpacerH(10)
         ElectrumCard(state)
 
         SpacerH(12)
@@ -192,7 +201,7 @@ fun SettingsScreen(
                 checked = config.wifiOnly,
                 onCheckedChange = onWifiOnlyChange
             )
-            Divider()
+            SpacerH(4)
             ToggleRow(
                 title = "Charging only",
                 description = "Run the node only while the phone is plugged in.",
@@ -274,7 +283,7 @@ fun SettingsScreen(
                 checked = config.screenPrivacy,
                 onCheckedChange = onScreenPrivacyChange
             )
-            Divider()
+            SpacerH(4)
             ToggleRow(
                 title = "Route through Tor (Orbot)",
                 description = "Send peer connections through Orbot's SOCKS5 proxy at 127.0.0.1:9050, " +
@@ -485,19 +494,40 @@ private fun DescriptorCard(scan: DescriptorState, state: NodeUiState) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(InsetShape)
                     .background(PocketColors.CardElevated)
-                    .padding(10.dp)
+                    .border(1.dp, PocketColors.Hairline, InsetShape)
+                    .padding(12.dp)
                     .clickable { copyToClipboard(context, "Descriptor", saved, isSensitive = true) }
             ) {
-                Text(
-                    text = saved,
-                    color = PocketColors.Muted,
-                    fontSize = 9.sp,
-                    fontFamily = Mono,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "SAVED DESCRIPTOR",
+                            color = PocketColors.Accent,
+                            fontSize = 7.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "COPY",
+                            color = PocketColors.Accent,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp
+                        )
+                    }
+                    SpacerH(6)
+                    Text(
+                        text = saved,
+                        color = PocketColors.Muted,
+                        fontSize = 9.sp,
+                        fontFamily = Mono,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             SpacerH(10)
             if (!clipboardHidesSensitiveCopies()) {
@@ -572,9 +602,7 @@ private fun DescriptorCard(scan: DescriptorState, state: NodeUiState) {
         }
 
         scan.result?.let { result ->
-            SpacerH(14)
-            Divider()
-            SpacerH(12)
+            SpacerH(16)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(text = "Scanned balance", color = PocketColors.Muted, fontSize = 10.sp)

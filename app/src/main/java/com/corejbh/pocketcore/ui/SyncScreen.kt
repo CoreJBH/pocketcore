@@ -4,13 +4,19 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.corejbh.pocketcore.core.AssumeUtxo
@@ -80,14 +87,29 @@ fun SyncScreen(
         )
         SpacerH(12)
 
-        CardBox {
-            SectionLabel("Chain states")
-            SpacerH(10)
+        // The tab's one hero: the chain states, the bar that fills as they are
+        // verified, and a sweep of cyan light that says the card is live.
+        HeroSurface(sweep = true) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel("Chain states", Modifier.weight(1f))
+                Text(
+                    text = when (state.chainStates.size) {
+                        0 -> "NO STATE"
+                        1 -> "1 STATE"
+                        else -> "${state.chainStates.size} STATES"
+                    },
+                    color = PocketColors.Faint,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp
+                )
+            }
+            SpacerH(12)
             if (state.chainStates.isEmpty()) {
                 EmptyNote("No chain state reported. Start the node to see sync progress.")
             } else {
                 state.chainStates.forEachIndexed { index, chainState ->
-                    if (index > 0) SpacerH(14)
+                    if (index > 0) SpacerH(16)
                     val baseHeight = if (chainState.snapshot) {
                         state.chainStates.firstOrNull { !it.snapshot }?.blocks
                     } else {
@@ -96,19 +118,21 @@ fun SyncScreen(
                     ChainStateRow(chainState, baseHeight)
                 }
             }
-            SpacerH(12)
-            ProgressLine(state.progress, if (state.blockchain?.initialBlockDownload == true) PocketColors.Accent else PocketColors.Running)
+            SpacerH(16)
+            GradientProgress(
+                fraction = state.progress,
+                active = state.blockchain?.initialBlockDownload == true || state.status == NodeStatus.RUNNING
+            )
             SpacerH(8)
-            Row {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = formatPercent(state.progress),
                     color = PocketColors.Text,
                     fontSize = 11.sp,
                     fontFamily = Mono
                 )
-                SpacerH(0)
                 Text(
-                    text = "  ·  ${formatCount(state.blocks)} / ${formatCount(state.headers)} blocks",
+                    text = "  \u00b7  ${formatCount(state.blocks)} / ${formatCount(state.headers)} blocks",
                     color = PocketColors.Muted,
                     fontSize = 11.sp,
                     fontFamily = Mono
@@ -118,12 +142,21 @@ fun SyncScreen(
 
         SpacerH(12)
         CardBox {
-            SectionLabel("AssumeUTXO snapshot")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel("AssumeUTXO snapshot", Modifier.weight(1f))
+                Text(
+                    text = if (state.snapshot.path != null) "READY" else "NO FILE",
+                    color = if (state.snapshot.path != null) PocketColors.Running else PocketColors.Faint,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp
+                )
+            }
             SpacerH(10)
             Muted(
-                "A UTXO snapshot lets the node reach a recent height in minutes instead of downloading " +
-                    "every block from genesis. Full validation still runs in the background, so the node " +
-                    "ends up exactly as verified as a from-genesis sync."
+                "Reach a recent height in minutes instead of downloading every block from genesis. " +
+                    "Full validation still runs in the background.",
+                size = 9
             )
             SpacerH(12)
 
@@ -131,25 +164,67 @@ fun SyncScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(InsetShape)
                     .background(PocketColors.CardElevated)
-                    .padding(12.dp),
+                    .border(1.dp, PocketColors.Hairline, InsetShape)
+                    .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(PocketColors.Accent.copy(alpha = 0.12f))
+                        .border(1.dp, PocketColors.Accent.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "DAT",
+                        color = PocketColors.Accent,
+                        fontSize = 7.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = snapshot.label ?: "No snapshot selected",
                         color = if (snapshot.path != null) PocketColors.Text else PocketColors.Muted,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontFamily = if (snapshot.path != null) Mono else null,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    SpacerH(3)
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = if (snapshot.path != null) formatBytes(snapshot.sizeBytes) else "Pick a .dat file dumped with dumptxoutset",
-                        color = PocketColors.Muted,
-                        fontSize = 10.sp
+                        text = if (snapshot.path != null) {
+                            formatBytes(snapshot.sizeBytes) + "  \u00b7  dumptxoutset file"
+                        } else {
+                            "Pick a .dat file dumped with dumptxoutset"
+                        },
+                        color = PocketColors.Faint,
+                        fontSize = 9.sp
                     )
+                }
+                if (snapshot.path != null) {
+                    // The removal lives on the file it removes, not on a full
+                    // width button below it.
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .border(1.dp, PocketColors.Hairline, RoundedCornerShape(9.dp))
+                            .clickable(enabled = !snapshot.busy, onClick = onClearSnapshot),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "\u2715",
+                            color = if (snapshot.busy) PocketColors.Faint else PocketColors.Error,
+                            fontSize = 11.sp,
+                            fontFamily = Mono
+                        )
+                    }
                 }
             }
 
@@ -169,15 +244,6 @@ fun SyncScreen(
                     enabled = snapshot.path != null && !snapshot.busy && state.status == NodeStatus.RUNNING
                 )
             }
-            if (snapshot.path != null) {
-                SpacerH(8)
-                ActionButton(
-                    "REMOVE FILE",
-                    onClick = onClearSnapshot,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !snapshot.busy
-                )
-            }
 
             if (snapshot.busy) {
                 SpacerH(12)
@@ -185,41 +251,31 @@ fun SyncScreen(
             }
             snapshot.result?.let { result ->
                 SpacerH(12)
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(PocketColors.CardElevated)
-                        .padding(10.dp)
-                ) {
-                    Text(text = result, color = PocketColors.Running, fontSize = 11.sp)
-                }
+                NoteBanner(result, PocketColors.Running)
             }
             snapshot.error?.let { error ->
                 SpacerH(12)
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(PocketColors.CardElevated)
-                        .padding(10.dp)
-                ) {
-                    Text(text = error, color = PocketColors.Error, fontSize = 11.sp)
-                }
+                NoteBanner(error, PocketColors.Error)
             }
-            SpacerH(12)
-            Muted(
-                "The file must come from the same network, and a file made by another phone has to be " +
-                    "one of Core's official checkpoints ($checkpoints): loadtxoutset compares the file " +
-                    "with the checkpoints built into the daemon, so a dump taken at a node's own tip is " +
-                    "accepted only by the phone that made it. On mainnet a snapshot can only be loaded " +
-                    "while the node is below the snapshot height.",
-                color = PocketColors.Faint
-            )
 
             SpacerH(14)
-            Divider()
-            SpacerH(12)
+            Muted(
+                "The file must come from the same network. A file made by another phone has to be " +
+                    "one of Core's official checkpoints ($checkpoints), because loadtxoutset compares " +
+                    "it with the checkpoints built into the daemon.",
+                color = PocketColors.Faint,
+                size = 9
+            )
+            SpacerH(4)
+            Muted(
+                "On mainnet a snapshot can only be loaded while the node is below the snapshot height.",
+                color = PocketColors.Faint,
+                size = 9
+            )
+        }
+
+        SpacerH(12)
+        CardBox {
             ExportSnapshotSection(
                 state = state,
                 onExport = { creator.launch(exportName) },
@@ -346,6 +402,12 @@ private fun ExportSnapshotSection(
 private fun ChainStateRow(chainState: ChainStateInfo, baseHeight: Long?) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            BreathingDot(
+                color = if (chainState.snapshot) PocketColors.Accent else PocketColors.Running,
+                size = 6,
+                active = !chainState.validated
+            )
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = chainState.name,
                 color = PocketColors.Text,
@@ -360,17 +422,18 @@ private fun ChainStateRow(chainState: ChainStateInfo, baseHeight: Long?) {
                 fontFamily = Mono
             )
         }
-        SpacerH(6)
-        ProgressLine(
-            chainState.verificationProgress,
-            if (chainState.snapshot) PocketColors.Accent else PocketColors.Running
+        SpacerH(8)
+        GradientProgress(
+            fraction = chainState.verificationProgress,
+            active = !chainState.validated,
+            height = 5.dp
         )
-        SpacerH(5)
+        SpacerH(6)
         Text(
             text = buildString {
                 append("${formatCount(chainState.blocks)} blocks")
-                if (baseHeight != null) append(" · base at ${formatCount(baseHeight)}")
-                if (chainState.baseHash.isNotEmpty()) append(" · ${shortHash(chainState.baseHash)}")
+                if (baseHeight != null) append(" \u00b7 base at ${formatCount(baseHeight)}")
+                if (chainState.baseHash.isNotEmpty()) append(" \u00b7 ${shortHash(chainState.baseHash)}")
             },
             color = PocketColors.Faint,
             fontSize = 10.sp,

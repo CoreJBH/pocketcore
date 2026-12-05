@@ -500,8 +500,31 @@ android {
         // switch for the user who wants to capture the app. versionName moves to
         // 1.3.2; the daemon, the package, the data directory and the signing are
         // unchanged.
-        versionCode = 30
-        versionName = "1.3.2"
+        // versionCode 31: the 1.4.0 design pass, and nothing else. The four tabs
+        // keep every controller, RPC call, threshold and setting they had; what
+        // changed is the surfaces they are drawn on. One backdrop for the app
+        // (deep space with a cyan aura from the top of the window), the three
+        // levels of surface (card, inset) kept apart, and the accent cyan spent
+        // only where it means something: a hero card, a focused field, an active
+        // button or segment. The NODE hero is a stage: the block height at 34 sp,
+        // a gradient progress bar, a four-tile chain track that slides when a
+        // block arrives and follows verification progress during IBD, and a
+        // THERMAL / ELECTRUM :50001 / ESPLORA :3000 telemetry strip with its own
+        // status dots. The live pulse card is water now - the same measured
+        // bytes, compressed with log1p and smoothed with an asymmetric EMA, drawn
+        // as two layers of fill with a lit crest, breathing 3-5% while the node
+        // runs and lifted for two seconds by a block the node actually accepted;
+        // its frame loop follows the tab's visibility and drops to 30 fps while
+        // the thermal guard is working. The verification log pushes down with a
+        // slide and a fade instead of being replaced, the peer rows carry a
+        // cyan-toned flag with the country code and name, SYNC opens on a chain
+        // states hero with a light sweep and a pulsing state dot, EXPLORE opens on
+        // a chain status hero with the hash's ends lit and in-field GO buttons
+        // with quick jumps, and SETTINGS' network and sync profile segments share
+        // one gradient. versionName moves to 1.4.0; the daemon, the package, the
+        // data directory and the signing are unchanged.
+        versionCode = 31
+        versionName = "1.4.0"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary(). It is the value pinned above, which the

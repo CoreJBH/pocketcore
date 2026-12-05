@@ -70,11 +70,9 @@ fun PocketCoreApp() {
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = { BottomBar(tab) { tab = it } }
     ) { padding ->
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
+        // One backdrop for all four tabs: deep space with the cyan aura falling
+        // from the top of the window, so a tab change does not change the room.
+        AuraBackdrop(Modifier.padding(padding)) {
             when (tab) {
                 0 -> NodeScreen(
                     state = state,

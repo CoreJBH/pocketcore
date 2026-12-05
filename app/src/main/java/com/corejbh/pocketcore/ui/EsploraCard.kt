@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +53,18 @@ fun EsploraCard(state: NodeUiState, modifier: Modifier = Modifier) {
     CardBox(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel("Esplora server", Modifier.weight(1f))
+            val tone = when (esplora.phase) {
+                EsploraPhase.RUNNING -> PocketColors.Running
+                EsploraPhase.ERROR -> PocketColors.Error
+                EsploraPhase.SCANNING, EsploraPhase.WAITING_NODE -> PocketColors.Accent
+                EsploraPhase.OFF -> PocketColors.Faint
+            }
+            BreathingDot(
+                color = tone,
+                size = 6,
+                active = esplora.phase == EsploraPhase.RUNNING || esplora.phase == EsploraPhase.SCANNING
+            )
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = when (esplora.phase) {
                     EsploraPhase.RUNNING -> "LISTENING"
@@ -59,11 +73,7 @@ fun EsploraCard(state: NodeUiState, modifier: Modifier = Modifier) {
                     EsploraPhase.ERROR -> "ERROR"
                     EsploraPhase.OFF -> "OFF"
                 },
-                color = when (esplora.phase) {
-                    EsploraPhase.RUNNING -> PocketColors.Running
-                    EsploraPhase.ERROR -> PocketColors.Error
-                    else -> PocketColors.Faint
-                },
+                color = tone,
                 fontSize = 8.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.sp
@@ -88,8 +98,6 @@ fun EsploraCard(state: NodeUiState, modifier: Modifier = Modifier) {
             return@CardBox
         }
 
-        SpacerH(8)
-        Divider()
         SpacerH(12)
 
         when (esplora.phase) {

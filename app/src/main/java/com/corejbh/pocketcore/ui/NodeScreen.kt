@@ -1,6 +1,7 @@
 package com.corejbh.pocketcore.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,20 +23,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.corejbh.pocketcore.core.LivePulse
 import com.corejbh.pocketcore.core.NodeController
 import com.corejbh.pocketcore.core.NodeStatus
 import com.corejbh.pocketcore.core.NodeUiState
 import com.corejbh.pocketcore.core.PeerInfo
 import com.corejbh.pocketcore.core.ThermalGuard
+import com.corejbh.pocketcore.electrum.ElectrumController
+import com.corejbh.pocketcore.electrum.ElectrumState
+import com.corejbh.pocketcore.esplora.EsploraController
+import com.corejbh.pocketcore.esplora.EsploraState
 
 @Composable
 fun NodeScreen(
@@ -45,6 +52,10 @@ fun NodeScreen(
 ) {
     var expandedPeer by remember { mutableStateOf<String?>(null) }
     var pendingBan by remember { mutableStateOf<PeerInfo?>(null) }
+    // The two loopback servers are read here, not owned here: the hero's telemetry
+    // strip says whether a wallet on this phone could reach them right now.
+    val electrum by ElectrumController.state.collectAsStateWithLifecycle()
+    val esplora by EsploraController.state.collectAsStateWithLifecycle()
 
     // The pulse is sampled once a second only while this tab is on screen and the
     // app is in the foreground: the controller slows it down otherwise. The
@@ -85,29 +96,35 @@ fun NodeScreen(
         }
         SpacerH(16)
 
-        HeroCard(state)
+        HeroCard(state, electrum, esplora)
         SpacerH(12)
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // START and STOP are the only controls: each is enabled in the states
-            // it applies to, and the other stays visible but inert.
+            // it applies to, and the other stays visible but inert. The one that
+            // applies is the gradient button; the inert one keeps the inset
+            // surface, so which of the two is live is read before the label.
             val canStart = state.status == NodeStatus.STOPPED ||
                 state.status == NodeStatus.ERROR ||
                 state.status == NodeStatus.WAITING
             val canStop = state.status == NodeStatus.RUNNING ||
                 state.status == NodeStatus.STARTING ||
                 state.status == NodeStatus.WAITING
+            val startPrimary = canStart && state.status != NodeStatus.RUNNING
             ActionButton(
                 text = if (state.status == NodeStatus.WAITING) "START NOW" else "START",
                 onClick = { onStart(state.status == NodeStatus.WAITING) },
                 enabled = canStart,
-                filled = canStart,
+                filled = canStart && startPrimary,
+                tint = if (canStart) PocketColors.Text else PocketColors.Faint,
                 modifier = Modifier.weight(1f)
             )
             ActionButton(
                 text = if (state.status == NodeStatus.STOPPING) "STOPPING" else "STOP",
                 onClick = onStop,
                 enabled = canStop,
+                filled = canStop && !startPrimary,
+                tint = if (canStop) PocketColors.Text else PocketColors.Faint,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -131,7 +148,11 @@ fun NodeScreen(
         }
 
         SpacerH(12)
-        LivePulseCard(state.pulse, state.status == NodeStatus.RUNNING)
+        LivePulseCard(
+            pulse = state.pulse,
+            running = state.status == NodeStatus.RUNNING,
+            reducedMotion = state.thermalActive
+        )
 
         SpacerH(12)
         CardBox {
@@ -253,8 +274,8 @@ private fun PeerRow(
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = peer.flag, fontSize = 15.sp)
-            Spacer(Modifier.width(8.dp))
+            FlagBadge(peer.flag)
+            Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = peer.address,
@@ -265,13 +286,30 @@ private fun PeerRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 SpacerH(2)
-                Text(
-                    text = peer.userAgent.ifBlank { "unknown agent" },
-                    color = PocketColors.Muted,
-                    fontSize = 9.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "${peer.country ?: "--"} \u00b7 ${peer.countryName}",
+                        color = PocketColors.Accent.copy(alpha = 0.85f),
+                        fontSize = 9.sp,
+                        fontFamily = Mono,
+                        maxLines = 1
+                    )
+                    if (peer.userAgent.isNotBlank()) {
+                        Text(
+                            text = "  \u00b7  ",
+                            color = PocketColors.Faint,
+                            fontSize = 9.sp
+                        )
+                        Text(
+                            text = peer.userAgent,
+                            color = PocketColors.Muted,
+                            fontSize = 9.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                }
             }
             Column(horizontalAlignment = Alignment.End) {
                 PeerPulseCell(peerPulse, now)
@@ -323,21 +361,21 @@ private fun PeerRow(
                 }
             }
         }
-        Divider()
     }
 }
 
 @Composable
-private fun HeroCard(state: NodeUiState) {
+private fun HeroCard(state: NodeUiState, electrum: ElectrumState, esplora: EsploraState) {
     val chain = state.blockchain
     val syncing = state.isSyncing
-    CardBox(background = PocketColors.Card) {
+    HeroSurface {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel("Block height", Modifier.weight(1f))
-            Text(
-                text = when {
+            HeroBadge(
+                label = when {
                     state.status == NodeStatus.ERROR -> "ERROR"
                     state.status == NodeStatus.STOPPED -> "IDLE"
+                    state.status == NodeStatus.STARTING -> "STARTING"
                     syncing -> "IBD"
                     else -> "SYNCED"
                 },
@@ -347,24 +385,23 @@ private fun HeroCard(state: NodeUiState) {
                     state.status == NodeStatus.RUNNING -> PocketColors.Running
                     else -> PocketColors.Faint
                 },
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.sp
+                breathing = state.status == NodeStatus.RUNNING && !syncing
             )
         }
-        SpacerH(10)
+        SpacerH(12)
         Text(
-            text = if (chain != null) formatCount(chain.blocks) else "—",
+            text = if (chain != null) formatCount(chain.blocks) else "\u2014",
             color = PocketColors.Text,
-            fontSize = 42.sp,
+            fontSize = 34.sp,
             fontFamily = Mono,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.5).sp,
             maxLines = 1
         )
-        SpacerH(2)
+        SpacerH(3)
         Text(
             text = if (chain != null) {
-                "of ${formatCount(chain.headers)} headers · ${state.network?.connections ?: 0} peers"
+                "of ${formatCount(chain.headers)} headers \u00b7 ${state.network?.connections ?: 0} peers"
             } else {
                 "No chain data yet"
             },
@@ -372,7 +409,10 @@ private fun HeroCard(state: NodeUiState) {
             fontSize = 11.sp
         )
         SpacerH(14)
-        ProgressLine(state.progress)
+        GradientProgress(
+            fraction = state.progress,
+            active = syncing || state.status == NodeStatus.RUNNING
+        )
         SpacerH(8)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -397,13 +437,50 @@ private fun HeroCard(state: NodeUiState) {
                 )
             }
         }
+        SpacerH(16)
+        // The last four blocks, each with its full height, sliding one step left
+        // when a new one arrives. While the node is still verifying, the fill
+        // under them follows verification progress (versionCode 31).
+        BlockTrack(
+            blocks = chain?.blocks ?: 0L,
+            progress = state.progress,
+            syncing = syncing
+        )
+        SpacerH(14)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TelemetryItem(
+                label = "THERMAL",
+                value = ThermalGuard.temperatureText(state.thermal.reading),
+                dot = if (state.thermalActive) PocketColors.Warning else if (state.status == NodeStatus.RUNNING) PocketColors.Running else PocketColors.Faint,
+                breathing = state.status == NodeStatus.RUNNING,
+                modifier = Modifier.weight(1f)
+            )
+            TelemetryItem(
+                label = "ELECTRUM :50001",
+                value = if (electrum.listening) "LISTENING" else "OFF",
+                dot = if (electrum.listening) PocketColors.Running else PocketColors.Faint,
+                breathing = electrum.listening,
+                modifier = Modifier.weight(1f)
+            )
+            TelemetryItem(
+                label = "ESPLORA :3000",
+                value = if (esplora.listening) "LISTENING" else "OFF",
+                dot = if (esplora.listening) PocketColors.Running else PocketColors.Faint,
+                breathing = esplora.listening,
+                modifier = Modifier.weight(1f)
+            )
+        }
         // The phone's own temperature, next to the work that heats it up: the
         // guard's state and the reading it decided on, so a node that slowed down
         // says why instead of looking stuck (versionCode 26).
         SpacerH(12)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "THERMAL",
+                text = "GUARD",
                 color = PocketColors.Faint,
                 fontSize = 8.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -411,66 +488,69 @@ private fun HeroCard(state: NodeUiState) {
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = ThermalGuard.temperatureText(state.thermal.reading),
-                color = PocketColors.Text,
-                fontSize = 11.sp,
-                fontFamily = Mono
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
                 text = ThermalGuard.phaseLabel(state.thermal),
                 color = if (state.thermalActive) PocketColors.Warning else PocketColors.Muted,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold
             )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = if (state.thermal.enabled) "ENABLED" else "OFF",
+                color = PocketColors.Faint,
+                fontSize = 8.sp,
+                letterSpacing = 1.sp
+            )
         }
         ThermalGuard.detailLine(state.thermal)?.let { line ->
             SpacerH(10)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(PocketColors.CardElevated)
-                    .padding(10.dp)
-            ) {
-                Text(text = line, color = PocketColors.Warning, fontSize = 11.sp)
-            }
+            NoteBanner(line, PocketColors.Warning)
         }
         if (state.status == NodeStatus.WAITING) {
             SpacerH(10)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(PocketColors.CardElevated)
-                    .padding(10.dp)
-            ) {
+            NoteBanner(
+                (state.detail ?: "Waiting") + " \u00b7 the node starts automatically when the condition is met",
+                PocketColors.Warning
+            )
+        }
+        if (state.status == NodeStatus.ERROR && state.detail != null) {
+            SpacerH(10)
+            NoteBanner(state.detail, PocketColors.Error)
+        }
+        if (state.snapshotActive) {
+            SpacerH(10)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BreathingDot(PocketColors.Accent, size = 6)
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = (state.detail ?: "Waiting") + " · the node starts automatically when the condition is met",
-                    color = PocketColors.Warning,
+                    text = "AssumeUTXO snapshot active \u00b7 background validation running",
+                    color = PocketColors.Accent,
                     fontSize = 11.sp
                 )
             }
         }
-        if (state.status == NodeStatus.ERROR && state.detail != null) {
-            SpacerH(10)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(PocketColors.CardElevated)
-                    .padding(10.dp)
-            ) {
-                Text(text = state.detail, color = PocketColors.Error, fontSize = 11.sp)
-            }
-        }
-        if (state.snapshotActive) {
-            SpacerH(10)
-            Text(
-                text = "AssumeUTXO snapshot active · background validation running",
-                color = PocketColors.Accent,
-                fontSize = 11.sp
-            )
-        }
+    }
+}
+
+/** The one badge a hero card carries: dot, word, and a tinted outline. */
+@Composable
+private fun HeroBadge(label: String, color: Color, breathing: Boolean = false) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier
+            .clip(shape)
+            .background(color.copy(alpha = 0.12f))
+            .border(1.dp, color.copy(alpha = 0.38f), shape)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BreathingDot(color, size = 6, active = breathing)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = color,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.sp
+        )
     }
 }

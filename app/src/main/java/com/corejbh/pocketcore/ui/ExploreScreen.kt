@@ -24,8 +24,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -99,69 +103,99 @@ fun ExploreScreen(state: NodeUiState, onOpenSettings: () -> Unit) {
 private fun ChainStatusCard(state: NodeUiState, onLatestBlock: () -> Unit) {
     val chain = state.blockchain
     val context = LocalContext.current
-    CardBox(background = PocketColors.CardElevated) {
+    HeroSurface {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel("Chain status", Modifier.weight(1f))
-            Box(
+            val pruned = chain?.pruned == true
+            val shape = RoundedCornerShape(50)
+            Row(
                 Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (chain?.pruned == true) PocketColors.Card else PocketColors.Accent.copy(alpha = 0.18f))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .clip(shape)
+                    .background(if (pruned) PocketColors.CardElevated else PocketColors.Accent.copy(alpha = 0.14f))
+                    .border(
+                        1.dp,
+                        if (pruned) PocketColors.Hairline else PocketColors.Accent.copy(alpha = 0.38f),
+                        shape
+                    )
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                StatusDot(if (pruned) PocketColors.Muted else PocketColors.Accent, 5)
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (chain?.pruned == true) "PRUNED" else "FULL",
-                    color = if (chain?.pruned == true) PocketColors.Muted else PocketColors.Accent,
+                    text = if (pruned) "PRUNED" else "FULL",
+                    color = if (pruned) PocketColors.Muted else PocketColors.Accent,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 1.sp
                 )
             }
         }
-        SpacerH(8)
+        SpacerH(12)
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
-                text = chain?.let { formatCount(it.blocks) } ?: "—",
+                text = chain?.let { formatCount(it.blocks) } ?: "\u2014",
                 color = PocketColors.Text,
-                fontSize = 32.sp,
+                fontSize = 34.sp,
                 fontFamily = Mono,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.5).sp,
                 maxLines = 1
             )
-            SpacerH(0)
+            Spacer(Modifier.width(10.dp))
             Text(
-                text = if (chain != null) "  of ${formatCount(chain.headers)} headers" else "",
+                text = if (chain != null) "of ${formatCount(chain.headers)} headers" else "",
                 color = PocketColors.Muted,
-                fontSize = 11.sp,
-                modifier = Modifier.padding(bottom = 4.dp)
+                fontSize = 10.sp,
+                modifier = Modifier.padding(bottom = 5.dp)
             )
         }
-        SpacerH(6)
-        Row {
+        SpacerH(12)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(text = "Validated blocks", color = PocketColors.Muted, fontSize = 10.sp)
-                Text(
-                    text = chain?.let { formatCount(it.blocks) } ?: "-",
-                    color = PocketColors.Text,
-                    fontSize = 12.sp,
-                    fontFamily = Mono
-                )
-            }
-            Column(Modifier.weight(1f)) {
-                Text(text = "Difficulty", color = PocketColors.Muted, fontSize = 10.sp)
+                Text(text = "DIFFICULTY", color = PocketColors.Faint, fontSize = 7.sp, letterSpacing = 1.sp)
+                SpacerH(3)
                 Text(
                     text = chain?.let { String.format(java.util.Locale.US, "%.2f T", it.difficulty / 1_000_000_000_000.0) } ?: "-",
                     color = PocketColors.Text,
-                    fontSize = 12.sp,
-                    fontFamily = Mono
+                    fontSize = 11.sp,
+                    fontFamily = Mono,
+                    maxLines = 1
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(text = "CHAIN SIZE", color = PocketColors.Faint, fontSize = 7.sp, letterSpacing = 1.sp)
+                SpacerH(3)
+                Text(
+                    text = chain?.let { formatBytes(it.sizeOnDisk) } ?: "-",
+                    color = PocketColors.Text,
+                    fontSize = 11.sp,
+                    fontFamily = Mono,
+                    maxLines = 1
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(text = "VALIDATED", color = PocketColors.Faint, fontSize = 7.sp, letterSpacing = 1.sp)
+                SpacerH(3)
+                Text(
+                    text = chain?.let { formatCount(it.blocks) } ?: "-",
+                    color = PocketColors.Text,
+                    fontSize = 11.sp,
+                    fontFamily = Mono,
+                    maxLines = 1
                 )
             }
         }
-        SpacerH(8)
-        Text(text = "Best block", color = PocketColors.Muted, fontSize = 10.sp)
-        SpacerH(3)
+        SpacerH(12)
+        Text(text = "BEST BLOCK", color = PocketColors.Faint, fontSize = 7.sp, letterSpacing = 1.sp)
+        SpacerH(4)
+        // The head and tail of the hash carry the accent; the middle stays dim,
+        // so a row of hex reads as one figure with two ends instead of a wall.
         Text(
-            text = chain?.bestBlockHash?.takeIf { it.isNotBlank() }?.let { middleHash(it, 20, 8) } ?: "No best block yet",
-            color = PocketColors.Text,
+            text = chain?.bestBlockHash?.takeIf { it.isNotBlank() }
+                ?.let { emphasizedHash(it) }
+                ?: buildAnnotatedString { append("No best block yet") },
+            color = PocketColors.Muted,
             fontSize = 10.sp,
             fontFamily = Mono,
             maxLines = 1,
@@ -170,7 +204,7 @@ private fun ChainStatusCard(state: NodeUiState, onLatestBlock: () -> Unit) {
                 chain?.bestBlockHash?.let { copyToClipboard(context, "Best block", it) }
             }
         )
-        SpacerH(12)
+        SpacerH(14)
         ActionButton(
             "VIEW LATEST BLOCK",
             onClick = onLatestBlock,
@@ -181,25 +215,80 @@ private fun ChainStatusCard(state: NodeUiState, onLatestBlock: () -> Unit) {
     }
 }
 
+/** A block hash with its head and tail lit and its middle dimmed. */
+private fun emphasizedHash(hash: String): AnnotatedString {
+    val head = 8
+    val tail = 8
+    if (hash.length <= head + tail) return AnnotatedString(hash)
+    return buildAnnotatedString {
+        withStyle(SpanStyle(color = PocketColors.Accent, fontWeight = FontWeight.SemiBold)) {
+            append(hash.take(head))
+        }
+        withStyle(SpanStyle(color = PocketColors.Faint)) {
+            append(hash.substring(head, hash.length - tail))
+        }
+        withStyle(SpanStyle(color = PocketColors.Accent, fontWeight = FontWeight.SemiBold)) {
+            append(hash.takeLast(tail))
+        }
+    }
+}
+
 @Composable
 private fun BlockLookupCard(explorer: ExplorerState, context: android.content.Context, ready: Boolean) {
     CardBox {
-        SectionLabel("Block lookup")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel("Block lookup", Modifier.weight(1f))
+            Text(
+                text = "HEIGHT OR HASH",
+                color = PocketColors.Faint,
+                fontSize = 7.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.sp
+            )
+        }
         SpacerH(10)
-        MonoField(
-            value = explorer.blockQuery,
-            onValueChange = { ExplorerController.setBlockQuery(it) },
-            placeholder = "840000  \u00b7  000000000019d668...",
-            singleLine = true
-        )
-        SpacerH(10)
-        ActionButton(
-            if (explorer.blockBusy) "READING..." else "LOOK UP BLOCK",
-            onClick = { ExplorerController.lookupBlock() },
-            enabled = ready && !explorer.blockBusy,
-            filled = true,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MonoField(
+                value = explorer.blockQuery,
+                onValueChange = { ExplorerController.setBlockQuery(it) },
+                placeholder = "840000  \u00b7  000000000019d668...",
+                singleLine = true,
+                glow = true,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(10.dp))
+            ActionButton(
+                if (explorer.blockBusy) "..." else "GO",
+                onClick = { ExplorerController.lookupBlock() },
+                enabled = ready && !explorer.blockBusy,
+                filled = true,
+                modifier = Modifier.width(64.dp)
+            )
+        }
+        SpacerH(8)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            QuickChip(
+                text = "#0 Genesis",
+                enabled = ready && !explorer.blockBusy,
+                onClick = {
+                    ExplorerController.setBlockQuery("0")
+                    ExplorerController.lookupBlock("0")
+                }
+            )
+            QuickChip(
+                text = "#840,000",
+                enabled = ready && !explorer.blockBusy,
+                onClick = {
+                    ExplorerController.setBlockQuery("840000")
+                    ExplorerController.lookupBlock("840000")
+                }
+            )
+            QuickChip(
+                text = "Latest",
+                enabled = ready && !explorer.blockBusy,
+                onClick = { ExplorerController.openLatestBlock() }
+            )
+        }
         explorer.blockError?.let { error ->
             SpacerH(10)
             NoteBanner(error, PocketColors.Error)
@@ -210,8 +299,6 @@ private fun BlockLookupCard(explorer: ExplorerState, context: android.content.Co
         }
         explorer.block?.let { block ->
             SpacerH(14)
-            Divider()
-            SpacerH(12)
             BlockDetail(block, context)
         }
     }
@@ -302,23 +389,38 @@ private fun BlockDetail(block: BlockInfo, context: android.content.Context) {
 @Composable
 private fun TransactionCard(explorer: ExplorerState, context: android.content.Context, ready: Boolean) {
     CardBox {
-        SectionLabel("Transaction lookup")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel("Transaction lookup", Modifier.weight(1f))
+            Text(
+                text = "TXID",
+                color = PocketColors.Faint,
+                fontSize = 7.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.sp
+            )
+        }
         SpacerH(10)
-        MonoField(
-            value = explorer.txQuery,
-            onValueChange = { ExplorerController.setTxQuery(it) },
-            placeholder = "4a5e1e4baab89f3a...  (64-char txid)",
-            singleLine = true,
-            showCounter = true
-        )
-        SpacerH(10)
-        ActionButton(
-            if (explorer.txBusy) "READING..." else "LOOK UP TRANSACTION",
-            onClick = { ExplorerController.lookupTransaction() },
-            enabled = ready && !explorer.txBusy,
-            filled = true,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Row(verticalAlignment = Alignment.Top) {
+            MonoField(
+                value = explorer.txQuery,
+                onValueChange = { ExplorerController.setTxQuery(it) },
+                placeholder = "4a5e1e4baab89f3a...  (64-char txid)",
+                singleLine = true,
+                showCounter = true,
+                glow = true,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(10.dp))
+            ActionButton(
+                if (explorer.txBusy) "..." else "GO",
+                onClick = { ExplorerController.lookupTransaction() },
+                enabled = ready && !explorer.txBusy,
+                filled = true,
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .width(64.dp)
+            )
+        }
         explorer.txError?.let { error ->
             SpacerH(10)
             NoteBanner(error, PocketColors.Error)
@@ -329,8 +431,7 @@ private fun TransactionCard(explorer: ExplorerState, context: android.content.Co
         }
         explorer.tx?.let { transaction ->
             SpacerH(14)
-            Divider()
-            SpacerH(12)
+            SpacerH(2)
             TransactionDetail(transaction, context)
         }
         SpacerH(10)

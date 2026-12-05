@@ -12,6 +12,8 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,10 +28,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -316,31 +321,43 @@ fun ActionButton(
     modifier: Modifier = Modifier,
     tint: Color = PocketColors.Text
 ) {
+    val shape = RoundedCornerShape(14.dp)
+    // The active button is the gradient one; an unavailable one keeps the inset
+    // surface and a faint label, so which of the pair applies is a difference in
+    // weight, not just in colour.
     val background = when {
-        !enabled -> PocketColors.CardElevated
-        filled -> PocketColors.Accent
-        else -> Color.Transparent
+        !enabled -> SolidColor(PocketColors.CardElevated)
+        filled -> PocketGradients.accent
+        else -> SolidColor(Color.Transparent)
     }
     val content = when {
         !enabled -> PocketColors.Faint
         filled -> PocketColors.OnAccent
         else -> tint
     }
+    val outline = when {
+        !enabled -> PocketColors.Hairline
+        filled -> PocketColors.Accent.copy(alpha = 0.55f)
+        else -> PocketColors.Hairline
+    }
     Box(
         modifier = modifier
             .height(46.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(shape)
             .background(background)
-            .border(1.dp, if (filled && enabled) background else PocketColors.Hairline, RoundedCornerShape(14.dp))
+            .border(1.dp, outline, shape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             color = content,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.sp
+            letterSpacing = 1.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1
         )
     }
 }
@@ -366,20 +383,28 @@ fun ProgressLine(fraction: Double, color: Color = PocketColors.Accent) {
 
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) PocketColors.Text else Color.Transparent)
-            .border(1.dp, if (selected) PocketColors.Text else PocketColors.Hairline, RoundedCornerShape(12.dp))
+            .height(38.dp)
+            .clip(shape)
+            .background(if (selected) PocketGradients.accent else SolidColor(Color.Transparent))
+            .border(
+                1.dp,
+                if (selected) PocketColors.Accent.copy(alpha = 0.65f) else PocketColors.Hairline,
+                shape
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
+            modifier = Modifier.padding(horizontal = 4.dp),
             color = if (selected) PocketColors.OnAccent else PocketColors.Muted,
             fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            textAlign = TextAlign.Center,
+            maxLines = 1
         )
     }
 }
@@ -482,39 +507,45 @@ fun MonoField(
     minLines: Int = 1,
     maxLines: Int = 1,
     enabled: Boolean = true,
-    showCounter: Boolean = false
+    showCounter: Boolean = false,
+    glow: Boolean = false
 ) {
-    androidx.compose.material3.OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
-        enabled = enabled,
-        placeholder = {
-            Text(text = placeholder, color = PocketColors.Faint, fontSize = 11.sp, fontFamily = Mono)
-        },
-        textStyle = androidx.compose.ui.text.TextStyle(
-            color = PocketColors.Text,
-            fontSize = 11.sp,
-            fontFamily = Mono
-        ),
-        singleLine = singleLine,
-        minLines = minLines,
-        maxLines = maxLines,
-        shape = RoundedCornerShape(12.dp),
-        supportingText = if (showCounter) {
-            { Text(text = "${value.count { !it.isWhitespace() }} characters", color = PocketColors.Faint, fontSize = 9.sp) }
-        } else {
-            null
-        },
-        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = PocketColors.Accent,
-            unfocusedBorderColor = PocketColors.Hairline,
-            focusedContainerColor = PocketColors.CardElevated,
-            unfocusedContainerColor = PocketColors.CardElevated,
-            disabledContainerColor = PocketColors.Card,
-            cursorColor = PocketColors.Accent
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    GlowRing(focused && glow && enabled) {
+        androidx.compose.material3.OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier.fillMaxWidth(),
+            enabled = enabled,
+            interactionSource = interactionSource,
+            placeholder = {
+                Text(text = placeholder, color = PocketColors.Faint, fontSize = 11.sp, fontFamily = Mono)
+            },
+            textStyle = androidx.compose.ui.text.TextStyle(
+                color = PocketColors.Text,
+                fontSize = 11.sp,
+                fontFamily = Mono
+            ),
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            shape = RoundedCornerShape(12.dp),
+            supportingText = if (showCounter) {
+                { Text(text = "${value.count { !it.isWhitespace() }} characters", color = PocketColors.Faint, fontSize = 9.sp) }
+            } else {
+                null
+            },
+            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = PocketColors.Accent,
+                unfocusedBorderColor = PocketColors.Hairline,
+                focusedContainerColor = PocketColors.CardElevated,
+                unfocusedContainerColor = PocketColors.CardElevated,
+                disabledContainerColor = PocketColors.Card,
+                cursorColor = PocketColors.Accent
+            )
         )
-    )
+    }
 }
 
 /** Small inline banner for notes and errors inside a card. */

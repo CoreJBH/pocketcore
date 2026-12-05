@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +60,18 @@ fun ElectrumCard(state: NodeUiState, modifier: Modifier = Modifier) {
     CardBox(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel("Electrum server", Modifier.weight(1f))
+            val tone = when (electrum.phase) {
+                ElectrumPhase.RUNNING -> PocketColors.Running
+                ElectrumPhase.ERROR -> PocketColors.Error
+                ElectrumPhase.SCANNING, ElectrumPhase.WAITING_NODE -> PocketColors.Accent
+                ElectrumPhase.OFF -> PocketColors.Faint
+            }
+            BreathingDot(
+                color = tone,
+                size = 6,
+                active = electrum.phase == ElectrumPhase.RUNNING || electrum.phase == ElectrumPhase.SCANNING
+            )
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = when (electrum.phase) {
                     ElectrumPhase.RUNNING -> "LISTENING"
@@ -66,11 +80,7 @@ fun ElectrumCard(state: NodeUiState, modifier: Modifier = Modifier) {
                     ElectrumPhase.ERROR -> "ERROR"
                     ElectrumPhase.OFF -> "OFF"
                 },
-                color = when (electrum.phase) {
-                    ElectrumPhase.RUNNING -> PocketColors.Running
-                    ElectrumPhase.ERROR -> PocketColors.Error
-                    else -> PocketColors.Faint
-                },
+                color = tone,
                 fontSize = 8.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.sp
@@ -95,8 +105,6 @@ fun ElectrumCard(state: NodeUiState, modifier: Modifier = Modifier) {
             return@CardBox
         }
 
-        SpacerH(8)
-        Divider()
         SpacerH(12)
 
         when (electrum.phase) {
@@ -202,9 +210,7 @@ fun ElectrumCard(state: NodeUiState, modifier: Modifier = Modifier) {
             Muted(note, color = PocketColors.Faint)
         }
 
-        SpacerH(14)
-        Divider()
-        SpacerH(12)
+        SpacerH(18)
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel("Served wallets", Modifier.weight(1f))
             Text(

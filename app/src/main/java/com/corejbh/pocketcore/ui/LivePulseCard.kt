@@ -4,6 +4,8 @@ import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -29,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -36,7 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -50,14 +53,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.corejbh.pocketcore.core.LivePulse
 import com.corejbh.pocketcore.core.PeerPulse
 import com.corejbh.pocketcore.core.PulseDirection
 import com.corejbh.pocketcore.core.PulseEngine
 import com.corejbh.pocketcore.core.PulseEvent
+import com.corejbh.pocketcore.core.PulseKind
 import com.corejbh.pocketcore.core.PulseText
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.sin
 
 /** How long a peer's dot and numbers stay lit after the last packet. */
 private const val ACTIVITY_WINDOW_MS = 1_600L
@@ -107,7 +113,7 @@ private const val SCALE_CHASE_MS = 260f
  * line rather than an animation.
  */
 @Composable
-fun LivePulseCard(pulse: LivePulse, running: Boolean) {
+fun LivePulseCard(pulse: LivePulse, running: Boolean, reducedMotion: Boolean = false) {
     CardBox {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel("Live node pulse", Modifier.weight(1f))
@@ -196,60 +202,93 @@ fun LivePulseCard(pulse: LivePulse, running: Boolean) {
             }
         }
         SpacerH(10)
-        PulseGraph(pulse)
+        SeaWave(pulse, running, reducedMotion)
         SpacerH(10)
         PulseLog(pulse.events.take(SHOWN_EVENTS), running)
     }
 }
 
 /**
- * The sparkline: total P2P bytes a second over the window, cyan line over a
- * gradient fill, scaled to the window's own peak.
+ * `LIVE NODE PULSE`'s water: the window's real P2P traffic drawn as a sea.
  *
- * Drawn from [LivePulse.samples] alone, so what is on screen is the recorded
- * series and not a second, smoother estimate of it: the smoothing is in where
- * those samples sit on the card ([PulseCurve]), not in their values.
+ * The figure is the same one the sparkline drew - one sample a second of the
+ * bytes Core reports, placed left to right by age - but drawn as water rather
+ * than as a line with spikes: the surface is the measured series, two layers of
+ * fill sit below it, and the crest is a lit edge. Nothing is invented:
  *
- * The card is redrawn from the frame clock instead of from the sampler. The
- * sampler says what the numbers are once a second; the frame clock says where
- * the line has slid to since. The clock is read inside the draw scope, so a new
- * sample costs one recomposition and the sixty frames a second cost one draw
- * each - and while nothing is moving the card does not redraw at all.
+ *  - [waveSamples] compresses each sample with `log1p` (a burst stops flattening
+ *    the rest of the minute) and smooths it with an asymmetric EMA (fast attack,
+ *    slow release), which is what makes a swell rise quickly and fall slowly
+ *    instead of mirroring the sample.
+ *  - A running node gets a 3-5% breath, a vertical drift of the surface that is
+ *    motion, not data: it is switched off the moment the node stops, and the sea
+ *    holds its last frame.
+ *  - A block this node actually accepted (a `BLOCK` line in [LivePulse.events])
+ *    lifts the surface for two and a half seconds: the swell is caused by a real
+ *    event, and it decays by itself.
+ *
+ * The frame loop follows the card's visibility through [LifecycleResumeEffect]
+ * and stops as soon as the tab is gone or the app is behind the home button.
+ * Under the thermal guard it runs at 30 fps instead of 60, and every path and
+ * brush is remembered, so a long sync does not allocate its way through the
+ * battery.
  */
 @Composable
-private fun PulseGraph(pulse: LivePulse) {
+private fun SeaWave(pulse: LivePulse, running: Boolean, reducedMotion: Boolean) {
     val motion = remember { PulseMotion() }
     val clock = remember { mutableLongStateOf(0L) }
-    val line = remember { Path() }
+    val surface = remember { Path() }
     val fill = remember { Path() }
+    val backFill = remember { Path() }
     val density = LocalDensity.current
-    val topPadding = with(density) { 2.dp.toPx() }
+    val topPadding = with(density) { 8.dp.toPx() }
+    val drift = with(density) { 4.dp.toPx() }
     val stroke = remember(density) {
         Stroke(
-            width = with(density) { 1.6.dp.toPx() },
+            width = with(density) { 1.4.dp.toPx() },
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+    }
+    val glowStroke = remember(density) {
+        Stroke(
+            width = with(density) { 3.2.dp.toPx() },
             cap = StrokeCap.Round,
             join = StrokeJoin.Round
         )
     }
     val hairline = remember(density) { with(density) { 1.dp.toPx() } }
-    val fillBrush = remember {
-        Brush.verticalGradient(
-            colors = listOf(
-                PocketColors.Accent.copy(alpha = 0.38f),
-                PocketColors.AccentDeep.copy(alpha = 0.02f)
-            )
-        )
+
+    // The card's own visibility: the tab leaving and the app going to the
+    // background both stop the frame loop, whatever NodeController is sampling.
+    var visible by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        visible = true
+        onPauseOrDispose { visible = false }
     }
 
-    // One frame loop per sample: it runs while the line is moving and stops as
-    // soon as it is not, so a stopped node leaves the card asking for no frames
-    // at all. The next sample is a new key and starts it again.
-    LaunchedEffect(pulse.updatedAt) {
+    // A block this node accepted lifts the sea. Keyed on the block's hash, so
+    // re-composition does not restart it and a second block restarts it.
+    val impulse = remember { Animatable(0f) }
+    val newestBlock = remember(pulse.events) {
+        pulse.events.firstOrNull {
+            it.kind == PulseKind.BLOCK && it.direction == PulseDirection.ACCEPTED
+        }?.hash
+    }
+    LaunchedEffect(newestBlock) {
+        if (newestBlock != null) {
+            impulse.snapTo(1f)
+            impulse.animateTo(0f, tween(durationMillis = 2_600, easing = LinearEasing))
+        }
+    }
+
+    LaunchedEffect(pulse.updatedAt, visible, running, reducedMotion) {
+        if (!visible) return@LaunchedEffect
         val sampleAt = pulse.updatedAt
         motion.onSample(sampleAt)
-        if (sampleAt <= 0L) return@LaunchedEffect
-        val target = pulse.scale.coerceAtLeast(PulseEngine.MIN_SCALE).toFloat()
+        val target = waveScale(pulse.scale).toFloat()
         var previousFrame = 0L
+        var lastDraw = 0L
         while (true) {
             var animating = false
             withFrameNanos { frameNanos ->
@@ -259,10 +298,16 @@ private fun PulseGraph(pulse: LivePulse) {
                     (frameNanos - previousFrame) / 1_000_000f
                 }
                 previousFrame = frameNanos
+                // 30 fps while the thermal guard is working: a third of the
+                // frames for water nobody is measuring.
+                if (reducedMotion && lastDraw != 0L && frameNanos - lastDraw < 33_000_000L) {
+                    return@withFrameNanos
+                }
+                lastDraw = frameNanos
                 val now = SystemClock.elapsedRealtime()
                 val live = now - sampleAt <= LIVE_WINDOW_MS
                 val settling = motion.chaseScale(target, step.coerceIn(0f, MAX_FRAME_MS))
-                animating = live || settling
+                animating = live || settling || running
                 if (animating) clock.longValue = now
             }
             if (!animating) return@LaunchedEffect
@@ -272,14 +317,14 @@ private fun PulseGraph(pulse: LivePulse) {
     Canvas(
         Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(96.dp)
     ) {
         val width = size.width
         val height = size.height
         drawLine(
             color = PocketColors.Hairline,
-            start = Offset(0f, height),
-            end = Offset(width, height),
+            start = Offset(0f, height - hairline / 2f),
+            end = Offset(width, height - hairline / 2f),
             strokeWidth = hairline
         )
         val now = clock.longValue
@@ -291,41 +336,104 @@ private fun PulseGraph(pulse: LivePulse) {
         }
         val shape = pulseCurveShape(
             PulseFrame(
-                values = pulse.samples,
-                scale = motion.scale.toDouble(),
+                values = waveSamples(pulse.samples),
+                scale = waveScale(pulse.scale),
                 elapsedMillis = elapsed,
                 intervalMillis = motion.intervalMillis,
                 width = width,
-                height = height,
+                height = height * SEA_SHARE,
                 topPadding = topPadding,
                 windowSeconds = pulse.windowSeconds
             )
         ) ?: return@Canvas
-        line.rewind()
-        line.moveTo(shape.start.x, shape.start.y)
-        for (segment in shape.segments) {
-            line.cubicTo(
-                segment.control1.x,
-                segment.control1.y,
-                segment.control2.x,
-                segment.control2.y,
-                segment.end.x,
-                segment.end.y
-            )
+
+        // The breath: a slow vertical drift of the whole surface, 3-5% of the
+        // card's height, and only while the node runs.
+        val seconds = now / 1_000f
+        val breath = if (running) sin(seconds * 0.85f) * height * 0.035f else 0f
+        val swell = impulse.value
+
+        fun emit(path: Path, dy: Float) {
+            val first = shape.segments.first().start
+            path.rewind()
+            path.moveTo(first.x, first.y + dy)
+            shape.segments.forEach { segment ->
+                path.cubicTo(
+                    segment.control1.x,
+                    segment.control1.y + dy,
+                    segment.control2.x,
+                    segment.control2.y + dy,
+                    segment.end.x,
+                    segment.end.y + dy
+                )
+            }
         }
-        fill.rewind()
-        fill.addPath(line)
-        fill.lineTo(shape.end.x, height)
-        fill.lineTo(shape.start.x, height)
-        fill.close()
-        // The curve starts one step left of the card so its tangent is honest;
-        // the clip is what makes that invisible.
+
+        fun emitClosed(path: Path, dy: Float) {
+            emit(path, dy)
+            path.lineTo(width, height)
+            path.lineTo(shape.segments.first().start.x, height)
+            path.close()
+        }
+
+        // A second, lower body of water behind the measured one: it is the same
+        // series, pushed down and drifting the other way, which is what gives the
+        // card depth without adding a figure that is not there.
+        emitClosed(backFill, drift * 0.6f + breath * 0.5f - swell * drift * 0.4f)
+        drawPath(path = backFill, brush = PocketGradients.sea, alpha = 0.55f)
+
+        emitClosed(fill, breath - swell * drift * 0.35f)
+        drawPath(path = fill, brush = PocketGradients.sea)
+
+        emit(surface, breath - swell * drift * 0.35f)
         clipRect(0f, 0f, width, height) {
-            drawPath(path = fill, brush = fillBrush)
-            drawPath(path = line, color = PocketColors.Accent, style = stroke)
+            drawPath(path = surface, brush = PocketGradients.crest, style = stroke)
+            if (swell > 0.01f) {
+                drawPath(
+                    path = surface,
+                    color = Color(0xFFE0F2FE).copy(alpha = 0.45f * swell),
+                    style = glowStroke
+                )
+            }
         }
     }
 }
+
+/** How much of the card's height the sea's axis uses; the rest is water. */
+private const val SEA_SHARE = 0.82f
+
+/**
+ * The samples the sea draws: each byte rate compressed with `log1p` and smoothed
+ * with an asymmetric EMA.
+ *
+ * Compression keeps a 2 MB/s block download from pressing every other second of
+ * the minute onto the floor, and the asymmetric weights are the shape of water:
+ * a rise is followed at 0.55 and a fall at 0.14, so a burst becomes a swell that
+ * slides away instead of a mirrored spike. Both are a reading of the measured
+ * series, not a replacement for it - an idle node is still flat at zero.
+ */
+internal fun waveSamples(values: List<Double>): List<Double> {
+    if (values.isEmpty()) return values
+    val out = ArrayList<Double>(values.size)
+    var ema = compressRate(values.first())
+    for (value in values) {
+        val compressed = compressRate(value)
+        val weight = if (compressed > ema) WAVE_ATTACK else WAVE_RELEASE
+        ema += weight * (compressed - ema)
+        out += ema
+    }
+    return out
+}
+
+/** The compressed axis top, so both sides of the curve are in the same space. */
+internal fun waveScale(scale: Double): Double =
+    compressRate(scale.coerceAtLeast(PulseEngine.MIN_SCALE))
+
+/** Share of a new reading the surface takes on when it rises. */
+private const val WAVE_ATTACK = 0.55
+
+/** Share of a new reading the surface takes on when it falls. */
+private const val WAVE_RELEASE = 0.14
 
 /**
  * The few values the graph has to remember between two samples: how far apart
