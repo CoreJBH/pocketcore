@@ -3,7 +3,7 @@
 **A real Bitcoin Core full node in your pocket. Every block checked by SHA-256d and libsecp256k1 on your own phone — no wallet, no accounts, no servers, no fake node.**
 
 <p>
-  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.4.0" src="https://img.shields.io/badge/Android-APK%201.4.0-3ddc84?style=flat-square"></a>
+  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.4.1" src="https://img.shields.io/badge/Android-APK%201.4.1-3ddc84?style=flat-square"></a>
   <img alt="Bitcoin Core 32.1" src="https://img.shields.io/badge/Bitcoin%20Core-32.1-f7931a?style=flat-square">
   <img alt="libsecp256k1" src="https://img.shields.io/badge/signatures-libsecp256k1-38bdf8?style=flat-square">
   <img alt="BIP324 v2 transport" src="https://img.shields.io/badge/P2P-BIP324%20v2-38bdf8?style=flat-square">
@@ -21,7 +21,7 @@ execution and every ECDSA/Schnorr signature check run inside the unmodified
 Bitcoin Core source, built for `aarch64-linux-android`, on the device in your
 hand.
 
-**Download.** Grab `pocketcore-v1.4.0-vc31.apk` from
+**Download.** Grab `pocketcore-v1.4.1-vc32.apk` from
 [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and install it
 (allow "install unknown apps" for the app you open it with). It is the
 release-signed build, `com.corejbh.pocketcore` - the same app ID and the same
@@ -175,24 +175,28 @@ Every figure on these screens is an RPC answer from the phone's own node.
   size and prune height, uptime, difficulty, subversion, best block hash.
 - **Live node pulse.** Between START / STOP and the peer card, `LIVE NODE PULSE`
   shows what the node is doing right now: `IN` / `OUT` KB/s and the transaction
-  rate from `getnettotals` and the accepted-transaction lines in `debug.log`, a
-  one-second sparkline over the last minute, and the last four P2P messages the
-  daemon actually exchanged (`OK TX 9a4f..c812 · 248 B`, `<- INV peer · 12 new
-  tx`, `-> GET peer`, `<> PONG peer`). The sparkline slides and the figures ease
-  between samples at the display's frame rate - a monotone curve through the
-  measurements, so peaks are round without gaining a peak the node did not
-  have - rather than jumping once a second. Those log lines are Core's own,
-  written while the card is on screen: the app turns Core's `net` and `mempool`
-  log categories on with the `logging` RPC only while the NODE tab shows the
-  card, and off again when it does not, because a synced node writes several
+  rate from `getnettotals` and the accepted-transaction lines in `debug.log`, open
+  water across the whole card, and the last four P2P messages the daemon actually
+  exchanged (`OK TX 9a4f..c812 · 248 B`, `<- INV peer · 12 new
+  tx`, `-> GET peer`, `<> PONG peer`). The water is a picture of the measured
+  series, not a chart of it: each second is compressed with `log1p` and smoothed
+  at 0.55 up and 0.14 down into one energy figure, and that figure alone decides
+  how far and how fast three summed sines move - a 3-5% breath while the node
+  runs, up to a full window's swell, and a short lift for a block this node
+  accepted. A stopped node keeps a frozen ripple and no phase advance at all, and
+  the frame loop stops when the tab or the app is gone. Those log lines are
+  Core's own, written while the card is on screen: the app turns Core's `net`
+  and `mempool` log categories on with the `logging` RPC only while the NODE tab
+  shows the card, and off again when it does not, because a synced node writes several
   such lines a second. Each peer row carries its own up/down rates and a dot
   that lights while that peer is moving data. Sampling is one second while the
   tab is on screen and in front, and slower otherwise.
 - **Peers with offline country flags.** Every connected peer is listed - all of
-  them, not a first handful - each with its flag, `ip:port`, subversion,
-  advertised services, ping and connection age, and one tap to disconnect or ban
-  it for 24 hours. The country table is bundled inside the APK, so no address is
-  ever sent to a GeoIP service.
+  them, not a first handful - each with its country's flag drawn on a canvas in
+  the app's three blues (and a two-letter badge for a country the table cannot
+  draw), `ip:port`, subversion, advertised services, ping and connection age, and
+  one tap to disconnect or ban it for 24 hours. The country table is bundled
+  inside the APK, so no address is ever sent to a GeoIP service.
 - **Chain explorer.** Look up any block by height or hash (`getblockhash`,
   `getblockheader`, `getblock 2`) with size, weight, merkle root, nonce and its
   transaction list; pruned blocks still show their verified header. Look up a
@@ -373,7 +377,7 @@ app/src/main/java/com/corejbh/pocketcore/
     GeoIp.kt, IpCountryIndex.kt  offline peer country table
   ui/                          Compose screens: Node, Sync, Explore, Settings
   ui/SplashScreen.kt           midnight-navy launch overlay
-  ui/PulseCurve.kt            the pulse sparkline's geometry for one frame
+  ui/Flags.kt                   the peer list's country flags, drawn on a canvas
 app/src/main/jniLibs/arm64-v8a/libbitcoind.so   the real Bitcoin Core daemon
 app/src/main/assets/ipv4_country.bin            offline IPv4 -> country ranges
 tools/                         icon, screenshot, GeoIP asset and RPC verification scripts
@@ -395,7 +399,7 @@ verify-english.py              fails if any non-English text enters the repo
 
 ## Install
 
-1. Download `pocketcore-v1.4.0-vc31.apk` from
+1. Download `pocketcore-v1.4.1-vc32.apk` from
    [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and copy it
    to the phone, or build it yourself with `./gradlew :app:assembleRelease`
    (which needs `keystore/keystore.properties`, see below).
@@ -423,16 +427,16 @@ cannot change what runs. GitHub only lets a token with the `workflows` scope
 add a file under `.github/workflows/`, so the repository keeps it in `docs/ci/`
 and the owner installs it there once.
 
-The current release APK is `pocketcore-v1.4.0-vc31.apk`, 8,637,979 bytes
+The current release APK is `pocketcore-v1.4.1-vc32.apk`, 8,638,623 bytes
 with SHA-256
-`27f66346a2a09633121e8d4d8d0287834f8406c93077f37c9168830e36df1cec`; the full
+`6141c997211ad3270ca828f607630bbc18174979702d6f012aed179579ea48ff`; the full
 build record, including the bundled daemon's own hash, is in
 [docs/BUILD-RECORD.md](docs/BUILD-RECORD.md) and can be reproduced from the
 source with `./gradlew :app:assembleRelease`. The published file is read back
 after upload - `aapt2 dump badging`, `apksigner verify` and `zipalign -c` - so
 the size, the hash and the signer here are the ones the file has, not the ones a
 release note claimed. The Play `alpha` track still runs versionCode 22 in its
-14-day private test, so this GitHub APK is nine versionCodes ahead of what Play
+14-day private test, so this GitHub APK is ten versionCodes ahead of what Play
 serves; both are signed with the same key, and the Play build catches up when
 the next bundle is uploaded.
 
@@ -672,7 +676,7 @@ Only bionic base libraries are needed: `libm.so`, `libdl.so`, `libc.so`.
 # A release build needs the keystore (see "One signature for every release")
 ./gradlew :app:assembleRelease        # -> app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:bundleRelease          # -> app/build/outputs/bundle/release/app-release.aab
-./gradlew :app:testDebugUnitTest      # 611 tests: parsers, formatting, the pulse curve, the guard, the profiles and the two local servers
+./gradlew :app:testDebugUnitTest      # 618 tests: parsers, formatting, the water, the guard, the profiles and the two local servers
 ./gradlew :app:lintDebug :app:lintRelease
 python3 verify-english.py             # fails if any non-English text sneaks in
 ```
@@ -765,7 +769,7 @@ its own binary.
   cursor, an output's confirmed and mempool spend, and a broadcast posted to
   `POST /tx`. Setting
   `POCKETCORE_LIVE_BITCOIND=/path/to/bitcoind` makes
-  `./gradlew :app:testDebugUnitTest` run them beside the 611, and they are skipped
+  `./gradlew :app:testDebugUnitTest` run them beside the 618, and they are skipped
   without that variable. A wallet app reaching `127.0.0.1:50001` or
   `127.0.0.1:3000` on the phone is what a device install still has to show.
 

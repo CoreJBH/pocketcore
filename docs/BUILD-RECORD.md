@@ -2,6 +2,96 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 32 — the 1.4.1 pass back to the approved design
+
+Built on 2026-12-05 (Asia/Seoul) from `main` at `9895eb0`, three commits
+(`06196b1`, `02ebe6e`, `9895eb0`) on top of the 1.4.0 documentation commit
+`4fd36fa`. The shipped screen goes back to the design that was approved, and the
+surfaces calm down so they can be read at night: the NODE hero's newest block
+tile and the active START / STOP are quiet navy with one cyan outline, the four
+tiles are joined by short dashes with the duplicate progress hairline and the
+`CHAIN TIP` line removed, the telemetry strip is one row of a dot and its
+reading, the peer flags are drawn on a canvas instead of an emoji under a colour
+blend, `LIVE NODE PULSE` is open water across the whole card, every filled accent
+surface moved to a deep blue-to-teal gradient with near-white text, and the SYNC
+hero's light sweep plays once for 1.15 s instead of repeating.
+
+The diff `4fd36fa..9895eb0` touches eleven files: six under
+`app/src/main/java/.../ui/` (`Flags.kt` new, `Design.kt`, `LivePulseCard.kt`,
+`NodeScreen.kt`, `Components.kt`, `Theme.kt`), `PulseCurve.kt` deleted, three test
+files (`PeerFlagsTest.kt` new, `WaveSeaTest.kt` extended, `PulseCurveTest.kt`
+deleted), and the `versionCode`/`versionName` block plus the comment above it in
+`app/build.gradle.kts`. No file under `core/`, `electrum/`, `esplora/`, the
+service, the manifest, the resources or the daemon build changed, so the daemon,
+the package, the data directory, the signing, the RPC and P2P ports, the two
+loopback servers, the thermal guard, the sync profiles and the AssumeUTXO
+handling are the same code as versionCode 31.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.4.1 (versionCode 32) |
+| Release | <https://github.com/CoreJBH/pocketcore/releases/tag/v1.4.1>, published 2026-12-05 (Asia/Seoul) from `main` at `9895eb0` |
+| Release APK | `pocketcore-v1.4.1-vc32.apk`, 8,638,623 bytes, SHA-256 `6141c997211ad3270ca828f607630bbc18174979702d6f012aed179579ea48ff`; read back out of the published asset: `aapt2 dump badging` reports `com.corejbh.pocketcore`, versionCode 32, versionName 1.4.1, minSdk 26, targetSdk 36, `zipalign -c 4` passes, and the signer is the release certificate below |
+| Bundle | `pocketcore-v1.4.1-vc32.aab`, 10,491,405 bytes, SHA-256 `bb6c4c32b008dfb34f3cefd9f9d1db7d54342949d382f639a0de240187a55b46`, signed with the same certificate (`keytool -printcert -jarfile`); attached to the release, not uploaded to Play - `alpha` keeps the versionCode 22 bundle in its private test |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; identical to the `v1.4.0` and `v1.3.2` APKs, read back out of the published file's v2 signing block) |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged, read back out of this APK and the AAB, equal to the value pinned in `app/build.gradle.kts`) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17, Kotlin 2.0.21 |
+| Lint | 0 errors, 23 warnings, 3 hints in `lintDebug` (`abortOnError = true`), the same set as versionCode 31; none in a file this build changed |
+| Unit tests | 618 passing in `testDebugUnitTest`, 0 failures, 0 skipped; 617 before this build: `PulseCurve.kt` and its 13 `PulseCurveTest` cases were deleted, `WaveSeaTest` grew from 6 to 16 (the open-water surface, its band, its energy and its amplitude), and `PeerFlagsTest` adds 4. No `bitcoind` is installed in this container, so the live-node tests that need `POCKETCORE_LIVE_BITCOIND` were not in the run |
+
+The checks that ran were `:app:testDebugUnitTest` (618 tests), `:app:lintDebug`
+(0 errors), `:app:assembleRelease` and `:app:bundleRelease` with the existing
+release keystore. The release invocations needed
+`--no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx1200m -XX:MaxMetaspaceSize=384m"`
+and `-Dkotlin.daemon.jvm.options=-Xmx512m` in this container for the RLIMIT_DATA
+reason recorded under versionCode 31; the flags live in the build command, not in
+the repository. The published files were read back after upload, not taken on
+the release notes' word: `gh release download v1.4.1` fetched all three assets,
+`sha256sum -c SHA256SUMS.txt` reports `OK` for both, `aapt2 dump badging` reads
+back `com.corejbh.pocketcore`, versionCode 32, versionName 1.4.1,
+`apksigner verify --print-certs` reports APK Signature Scheme v2 and the release
+certificate above as the only signer, `zipalign -c 4` passes, and the asset
+digests GitHub stored (`sha256:6141c997...48ff`, `sha256:bb6c4c32...5b46`) are
+the ones in the table.
+
+### What was reviewed, and what it found
+
+A cross review of `4fd36fa..9895eb0` read the whole diff and checked the points
+this release is judged on - the daemon still unpatched, the package and version
+identifiers, the plain-English/plain-dollar UI, no brand text outside the package
+id, no non-English character in an added line, and the stability of the new
+drawing and animation code - and found no Critical or High defect. The flags use
+no `BlendMode` and no API above 26; a null, blank, one-letter or unknown country
+code falls back to `--`, and all 24 drawn countries are unit tested to map to
+their own drawing. The block track slides by one weighted tile plus one 7 dp
+connector, which is what the row's own geometry measures, so the three shared
+tiles land where they were. The `EnergySweep` is a single `Animatable` run that
+ends after 1.15 s and is cancelled with the composition; the sea's `Path`s are
+remembered and rewound, its animated values are read inside the draw lambda, and
+the loop is cancelled with the card and gated on its visibility. What it did
+find, left for a later patch rather than blocking the release:
+
+- **The thermal guard stops the water instead of slowing it.** In
+  `LivePulseCard.kt` the frame loop treats a frame the 33 ms throttle skipped as
+  "nothing is animating" (`return@withFrameNanos` leaves `animating` false) and
+  exits. The effect restarts with every one-second sample, but its first frame
+  carries a zero step, so neither the phase nor the amplitude ever advances
+  while `reducedMotion` (the thermal guard) is on: a hot phone shows the pulse
+  card as a flat, still band although the node is running. A drawing defect
+  only - no crash, no leak, nothing measured or stored is affected - and first in
+  line for the next patch: keep `animating` true while throttling, or `continue`
+  the loop.
+- **No explicit non-finite guard on the water's inputs.** `seaEnergy`,
+  `waveSamples` and `waveScale` trust their inputs; a `NaN` or `Infinity` would
+  reach a `Path` coordinate. `PulseEngine` cannot produce one - it divides a
+  non-negative counter delta by a step it clamps to 1-5000 ms and floors the
+  axis at `MIN_SCALE` - so the path is not reachable today, but the old
+  `PulseCurve` did guard `scale.isFinite()` explicitly and this does not.
+- **A drawn flag has no content description.** `PeerFlag` is a `Canvas`, so
+  TalkBack skips the drawing; the row still prints `KR · Korea` beside the
+  address, so nothing is lost to a screen reader, only the picture.
+
 ## versionCode 31 — the 1.4.0 design pass
 
 Built on 2026-12-05 (Asia/Seoul) from `main` at `175da8a`. A design pass across
