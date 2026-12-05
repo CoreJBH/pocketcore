@@ -33,8 +33,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -312,6 +317,18 @@ fun InfoRow(
     }
 }
 
+/**
+ * One of the wide action buttons a tab controls the node with.
+ *
+ * Two looks say "this one applies": [filled], the deep blue-to-teal gradient,
+ * and [outlineGlow], a dark navy surface with a cyan border and a soft ring
+ * inside it. The NODE tab uses the outline so its pair matches the block tiles
+ * above it - a lit cyan fill there was the brightest thing on the screen - while
+ * the other tabs' primary actions keep the gradient (versionCode 32).
+ *
+ * An unavailable button keeps the inset surface and a faint label either way, so
+ * which of a pair applies is a difference in weight, not just in colour.
+ */
 @Composable
 fun ActionButton(
     text: String,
@@ -319,14 +336,14 @@ fun ActionButton(
     enabled: Boolean = true,
     filled: Boolean = false,
     modifier: Modifier = Modifier,
-    tint: Color = PocketColors.Text
+    tint: Color = PocketColors.Text,
+    outlineGlow: Boolean = false
 ) {
     val shape = RoundedCornerShape(14.dp)
-    // The active button is the gradient one; an unavailable one keeps the inset
-    // surface and a faint label, so which of the pair applies is a difference in
-    // weight, not just in colour.
+    val lit = enabled && outlineGlow
     val background = when {
         !enabled -> SolidColor(PocketColors.CardElevated)
+        lit -> PocketGradients.tile
         filled -> PocketGradients.accent
         else -> SolidColor(Color.Transparent)
     }
@@ -337,7 +354,8 @@ fun ActionButton(
     }
     val outline = when {
         !enabled -> PocketColors.Hairline
-        filled -> PocketColors.Accent.copy(alpha = 0.55f)
+        lit -> PocketColors.Accent.copy(alpha = 0.70f)
+        filled -> PocketColors.Accent.copy(alpha = 0.40f)
         else -> PocketColors.Hairline
     }
     Box(
@@ -345,6 +363,19 @@ fun ActionButton(
             .height(46.dp)
             .clip(shape)
             .background(background)
+            .drawBehind {
+                // The bloom a lit cyan border leaves on a dark surface, drawn
+                // inside the button because the shape is clipped.
+                if (!lit) return@drawBehind
+                val inset = 1.5.dp.toPx()
+                drawRoundRect(
+                    color = PocketColors.Accent.copy(alpha = 0.11f),
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - inset * 2, size.height - inset * 2),
+                    cornerRadius = CornerRadius(12.5.dp.toPx()),
+                    style = Stroke(width = 5.dp.toPx())
+                )
+            }
             .border(1.dp, outline, shape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center

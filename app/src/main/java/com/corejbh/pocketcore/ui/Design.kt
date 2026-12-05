@@ -1,6 +1,7 @@
 package com.corejbh.pocketcore.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -32,16 +33,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -66,14 +67,32 @@ import kotlin.math.ln1p
 /** The palette's gradients, in one place so every accent surface matches. */
 object PocketGradients {
 
-    /** Blue to cyan, left to right: the fill of an active button or segment. */
+    /**
+     * Deep sea blue to a muted teal, left to right: the fill of an active button
+     * or a chosen segment.
+     *
+     * The gradient is kept - it is what makes a filled control read as a surface
+     * rather than a slab - but both ends sit far below the cyan this used to be
+     * (versionCode 32). On an OLED phone at night a full-width wall of #67E8F9
+     * is glare, and the figure printed on it is the thing that should be bright:
+     * the fill now carries [PocketColors.OnAccent] white instead.
+     */
     val accent = Brush.linearGradient(
-        colors = listOf(Color(0xFF2563EB), Color(0xFF38BDF8), Color(0xFF67E8F9))
+        colors = listOf(Color(0xFF1D4ED8), Color(0xFF0E7490))
     )
 
     /** The same ramp for a progress bar, which is wider than it is tall. */
     val progress = Brush.horizontalGradient(
-        colors = listOf(Color(0xFF3B82F6), Color(0xFF38BDF8), Color(0xFF67E8F9))
+        colors = listOf(Color(0xFF1D4ED8), Color(0xFF0E7490))
+    )
+
+    /**
+     * The quiet surface of the newest block tile and of an active outline
+     * control: dark navy, top to bottom, so the cyan hairline around it is the
+     * only light in the shape (versionCode 32).
+     */
+    val tile = Brush.verticalGradient(
+        colors = listOf(PocketColors.Tile, PocketColors.TileDeep)
     )
 
     /** The hero card's own surface: a shade lighter at the top than the card. */
@@ -90,22 +109,32 @@ object PocketGradients {
         )
     )
 
-    /** Sky blue to deep water: the live pulse card's sea. */
-    val sea = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF67E8F9).copy(alpha = 0.34f),
-            Color(0xFF38BDF8).copy(alpha = 0.18f),
-            Color(0xFF0B2A45).copy(alpha = 0.06f),
-            Color.Transparent
-        )
+    /**
+     * Sky blue to deep water: the live pulse card's sea, fading out of the wave
+     * and into the card with no band and no hard bottom edge.
+     *
+     * [top] and [bottom] are the pixels the fade runs between - the highest
+     * crest the frame can reach and the floor of the card - so the water is
+     * brightest where it is actually water instead of at a fixed height that the
+     * surface may have left.
+     */
+    fun sea(top: Float, bottom: Float): Brush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to Color(0xFF38BDF8).copy(alpha = 0.34f),
+            0.35f to Color(0xFF22D3EE).copy(alpha = 0.14f),
+            0.72f to Color(0xFF0B2A45).copy(alpha = 0.05f),
+            1f to Color.Transparent
+        ),
+        startY = top,
+        endY = bottom
     )
 
-    /** The lit crest of the sea, in front of the fill. */
+    /** The lit crest of the sea, in front of the fill: a hint, not an outline. */
     val crest = Brush.horizontalGradient(
         colors = listOf(
-            Color(0xFF38BDF8).copy(alpha = 0.55f),
-            Color(0xFF7DD3FC).copy(alpha = 0.95f),
-            Color(0xFF38BDF8).copy(alpha = 0.60f)
+            Color(0xFF38BDF8).copy(alpha = 0.30f),
+            Color(0xFF7DD3FC).copy(alpha = 0.62f),
+            Color(0xFF38BDF8).copy(alpha = 0.30f)
         )
     )
 }
@@ -189,23 +218,21 @@ fun HeroSurface(
 }
 
 /**
- * A thin band of cyan light that crosses a hero card every few seconds.
+ * A thin band of cyan light that crosses a hero card once, as the tab opens.
  *
  * It says the card underneath is live - a chain state that is being validated -
- * without drawing a spinner over the figures.
+ * without drawing a spinner over the figures. One pass and it is gone
+ * (versionCode 32): the sweep used to repeat every few seconds, and a light that
+ * crosses a card the reader is trying to read forever is motion they have to
+ * keep ignoring. Entering the tab plays it again.
  */
 @Composable
 fun EnergySweep(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "energy-sweep")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4_600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "energy-sweep-phase"
-    )
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        sweep.animateTo(1f, tween(durationMillis = 1_150, easing = LinearEasing))
+    }
+    val phase = sweep.value
     Box(
         modifier.drawBehind {
             val band = size.width * 0.42f
@@ -285,11 +312,17 @@ fun BreathingDot(color: Color, size: Int = 8, active: Boolean = true) {
     )
 }
 
-/** The small pair of figure and label that a hero's telemetry strip is made of. */
+/**
+ * One item of a hero's telemetry strip: a dot and its reading, on one line.
+ *
+ * The strip is a single row of three of these across the bottom of the hero, so
+ * each item is deliberately one line of text (versionCode 32). It used to be a
+ * label stacked over a value, which made the strip two lines tall and pushed the
+ * card's height around for a figure as short as a temperature.
+ */
 @Composable
 fun TelemetryItem(
-    label: String,
-    value: String,
+    text: String,
     dot: Color,
     breathing: Boolean = false,
     modifier: Modifier = Modifier
@@ -297,63 +330,13 @@ fun TelemetryItem(
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         BreathingDot(dot, size = 6, active = breathing)
         Spacer(Modifier.width(6.dp))
-        Column {
-            Text(
-                text = label,
-                color = PocketColors.Faint,
-                fontSize = 7.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.8.sp,
-                maxLines = 1
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = value,
-                color = PocketColors.Text,
-                fontSize = 10.sp,
-                fontFamily = Mono,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-/**
- * A country flag from the bundled DB-IP table, toned to the console palette: a
- * cyan wash over the emoji's own luminance, so the flags read as one set of
- * console glyphs instead of a row of full-colour stickers.
- */
-@Composable
-fun FlagBadge(flag: String, size: Int = 26) {
-    val shape = RoundedCornerShape(8.dp)
-    Box(
-        Modifier
-            .size(size.dp)
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        PocketColors.AccentDeep.copy(alpha = 0.26f),
-                        PocketColors.Accent.copy(alpha = 0.10f)
-                    )
-                )
-            )
-            .border(1.dp, PocketColors.Accent.copy(alpha = 0.30f), shape),
-        contentAlignment = Alignment.Center
-    ) {
         Text(
-            text = flag.ifBlank { "??" },
-            fontSize = 12.sp,
-            lineHeight = 14.sp,
-            modifier = Modifier.drawWithContent {
-                drawContent()
-                // Luminosity-preserving cyan: the flag keeps its shapes, the
-                // colour becomes the palette's.
-                drawRect(
-                    color = PocketColors.Accent.copy(alpha = 0.45f),
-                    blendMode = BlendMode.Color
-                )
-            }
+            text = text,
+            color = if (breathing) PocketColors.Accent.copy(alpha = 0.82f) else PocketColors.Muted,
+            fontSize = 9.sp,
+            fontFamily = Mono,
+            maxLines = 1,
+            overflow = TextOverflow.Clip
         )
     }
 }
@@ -407,40 +390,38 @@ fun QuickChip(
 }
 
 /**
- * The chain track under the NODE hero: the last few block tiles, the newest lit,
- * and a hairline that fills as the chain is verified.
+ * The chain track under the NODE hero: the last four block tiles, joined by a
+ * thin line, the newest one outlined in cyan.
  *
  * A new block slides the row left by one tile instead of replacing it: three of
  * the heights on screen are the ones that were there a moment ago, and one has
  * arrived, which is what "another block" looks like. The incoming row travels
  * exactly one tile (the row's width over [TILE_COUNT]) so the shared tiles land
- * where they already were. While the node is still verifying, the fill under the
- * tiles follows verification progress, so the track answers "how far is it" as
- * well as "is it alive".
+ * where they already were.
+ *
+ * The tiles carry the whole height of the block they stand for - 978,835 and not
+ * 835: the figure is the chain's own number, and a shortened one reads as a
+ * different block.
+ *
+ * What sits under them is nothing (versionCode 32). There used to be a second
+ * progress hairline and a "CHAIN TIP / NEWEST" line here, both restating the
+ * verification percentage the hero already prints two rows above and the order
+ * the tiles already show. The track is now the four tiles, the connectors
+ * between them, and the newest one lit: quiet navy surfaces with one cyan
+ * outline, because a filled cyan tile this size is the brightest thing on the
+ * tab and it is not the number the card exists to show.
  */
 @Composable
 fun BlockTrack(
     blocks: Long,
-    progress: Double,
-    syncing: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(5.dp)
     Column(modifier.fillMaxWidth()) {
         if (blocks <= 0L) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(TILE_GAP)
-            ) {
-                repeat(TILE_COUNT) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(TILE_HEIGHT)
-                            .clip(shape)
-                            .background(PocketColors.CardElevated)
-                            .border(1.dp, PocketColors.Hairline, shape)
-                    )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                repeat(TILE_COUNT) { index ->
+                    if (index > 0) BlockTileConnector()
+                    BlockTile(text = null, newest = false, modifier = Modifier.weight(1f))
                 }
             }
         } else {
@@ -457,109 +438,71 @@ fun BlockTrack(
                 },
                 label = "block-track"
             ) { latest ->
-                // Four tiles, each carrying the whole height of the block it
-                // stands for - 978,835 and not 835: the figure is the chain's
-                // own number, and a shortened one reads as a different block.
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(TILE_GAP),
-                    verticalAlignment = Alignment.Bottom
-                ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     for (offset in TILE_COUNT - 1 downTo 0) {
                         val height = latest - offset
-                        val newest = offset == 0
-                        if (height < 0) {
-                            Box(Modifier.weight(1f).height(TILE_HEIGHT))
-                        } else {
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .height(TILE_HEIGHT)
-                                    .clip(shape)
-                                    .background(
-                                        if (newest) {
-                                            PocketGradients.accent
-                                        } else {
-                                            SolidColor(PocketColors.CardElevated)
-                                        }
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (newest) {
-                                            PocketColors.Accent.copy(alpha = 0.55f)
-                                        } else {
-                                            PocketColors.Hairline
-                                        },
-                                        shape
-                                    )
-                                    .padding(horizontal = 2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = formatCount(height),
-                                    color = if (newest) PocketColors.OnAccent else PocketColors.Muted,
-                                    fontSize = 10.sp,
-                                    lineHeight = 11.sp,
-                                    fontFamily = Mono,
-                                    fontWeight = if (newest) FontWeight.SemiBold else FontWeight.Normal,
-                                    letterSpacing = (-0.2).sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Clip,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
+                        if (offset != TILE_COUNT - 1) BlockTileConnector()
+                        BlockTile(
+                            text = if (height >= 0) formatCount(height) else null,
+                            newest = offset == 0,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .clip(RoundedCornerShape(50))
-                .background(PocketColors.Hairline)
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth((if (syncing) progress else 1.0).coerceIn(0.0, 1.0).toFloat())
-                    .height(2.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(PocketGradients.progress)
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = when {
-                    blocks <= 0L -> "WAITING FOR A BLOCK"
-                    syncing -> "VERIFYING ${formatPercent(progress)}"
-                    else -> "CHAIN TIP"
-                },
-                color = PocketColors.Faint,
-                fontSize = 7.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.9.sp,
-                modifier = Modifier.weight(1f)
-            )
-            if (blocks > 0L) {
-                Text(
-                    text = "NEWEST \u2192",
-                    color = PocketColors.Faint,
-                    fontSize = 7.sp,
-                    fontFamily = Mono,
-                    letterSpacing = 0.6.sp
-                )
             }
         }
     }
 }
 
+/** One block height: a quiet navy tile, the newest one ringed in cyan. */
+@Composable
+private fun BlockTile(text: String?, newest: Boolean, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(6.dp)
+    Box(
+        modifier
+            .height(TILE_HEIGHT)
+            .clip(shape)
+            .background(PocketGradients.tile)
+            .border(
+                1.dp,
+                if (newest) PocketColors.Accent.copy(alpha = 0.85f) else PocketColors.Hairline,
+                shape
+            )
+            .padding(horizontal = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (text != null) {
+            Text(
+                text = text,
+                color = if (newest) PocketColors.Text else PocketColors.Muted,
+                fontSize = 10.sp,
+                lineHeight = 11.sp,
+                fontFamily = Mono,
+                fontWeight = if (newest) FontWeight.SemiBold else FontWeight.Normal,
+                letterSpacing = (-0.2).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+/** The short dash between two block tiles. */
+@Composable
+private fun BlockTileConnector() {
+    Box(
+        Modifier
+            .width(CONNECTOR_WIDTH)
+            .height(1.dp)
+            .background(PocketColors.Accent.copy(alpha = 0.32f))
+    )
+}
+
 /** How many block tiles the hero track shows, and how big one is. */
 private const val TILE_COUNT = 4
-private val TILE_GAP = 4.dp
 private val TILE_HEIGHT = 30.dp
+private val CONNECTOR_WIDTH = 7.dp
 
 /** `ln(1 + v)`: the compression the sea applies to a byte rate. */
 internal fun compressRate(value: Double): Double = ln1p(value.coerceAtLeast(0.0))

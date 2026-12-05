@@ -115,7 +115,7 @@ fun NodeScreen(
                 text = if (state.status == NodeStatus.WAITING) "START NOW" else "START",
                 onClick = { onStart(state.status == NodeStatus.WAITING) },
                 enabled = canStart,
-                filled = canStart && startPrimary,
+                outlineGlow = canStart && startPrimary,
                 tint = if (canStart) PocketColors.Text else PocketColors.Faint,
                 modifier = Modifier.weight(1f)
             )
@@ -123,7 +123,7 @@ fun NodeScreen(
                 text = if (state.status == NodeStatus.STOPPING) "STOPPING" else "STOP",
                 onClick = onStop,
                 enabled = canStop,
-                filled = canStop && !startPrimary,
+                outlineGlow = canStop && !startPrimary,
                 tint = if (canStop) PocketColors.Text else PocketColors.Faint,
                 modifier = Modifier.weight(1f)
             )
@@ -271,11 +271,13 @@ private fun PeerRow(
             Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onToggle)
-                .padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(vertical = 5.dp),
+            verticalAlignment = Alignment.Top
         ) {
-            FlagBadge(peer.flag)
-            Spacer(Modifier.width(9.dp))
+            // The flag sits on the address line, not between the two: two lines
+            // of text this short would centre it on the gap between them.
+            PeerFlag(peer.country, Modifier.padding(top = 1.dp))
+            Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = peer.address,
@@ -285,7 +287,7 @@ private fun PeerRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                SpacerH(2)
+                SpacerH(1)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "${peer.country ?: "--"} \u00b7 ${peer.countryName}",
@@ -311,11 +313,15 @@ private fun PeerRow(
                     }
                 }
             }
+            Spacer(Modifier.width(10.dp))
+            // Two lines on this side as well, so the row is two lines tall and a
+            // screen holds as many peers as the design does: the rates beside the
+            // address, the direction and the round trip beside the country. The
+            // side used to stack three (direction, rates, ping) and every row grew
+            // to fit them (versionCode 32).
             Column(horizontalAlignment = Alignment.End) {
                 PeerPulseCell(peerPulse, now)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(horizontalAlignment = Alignment.End) {
+                SpacerH(2)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = if (peer.inbound) "IN" else "OUT",
@@ -326,19 +332,19 @@ private fun PeerRow(
                     )
                     Spacer(Modifier.width(4.dp))
                     PeerActivityDot(peerPulse, now)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "${peer.pingMs.toInt()} ms",
+                        color = PocketColors.Muted,
+                        fontSize = 9.sp,
+                        fontFamily = Mono
+                    )
                 }
-                SpacerH(2)
-                Text(
-                    text = "${peer.pingMs.toInt()} ms",
-                    color = PocketColors.Muted,
-                    fontSize = 9.sp,
-                    fontFamily = Mono
-                )
             }
         }
         if (expanded) {
             Column(Modifier.padding(start = 23.dp, bottom = 10.dp)) {
-                InfoRow("Country", "${peer.flag} ${peer.countryName}", mono = false)
+                InfoRow("Country", "${peer.country ?: "--"} \u00b7 ${peer.countryName}", mono = false)
                 InfoRow("Services", peer.services.ifBlank { "-" }, mono = true)
                 InfoRow("Version", if (peer.version > 0) peer.version.toString() else "-")
                 InfoRow("Received", formatBytes(peer.bytesReceived))
@@ -439,36 +445,33 @@ private fun HeroCard(state: NodeUiState, electrum: ElectrumState, esplora: Esplo
         }
         SpacerH(16)
         // The last four blocks, each with its full height, sliding one step left
-        // when a new one arrives. While the node is still verifying, the fill
-        // under them follows verification progress (versionCode 31).
+        // when a new one arrives.
         BlockTrack(
-            blocks = chain?.blocks ?: 0L,
-            progress = state.progress,
-            syncing = syncing
+            blocks = chain?.blocks ?: 0L
         )
         SpacerH(14)
+        // One line, three readings: a dot and its figure, the way the strip is
+        // meant to be read at a glance (versionCode 32). The dot is what carries
+        // whether a loopback server is listening - lit green while it is - so the
+        // line stays a line instead of growing a second row of OFF/LISTENING.
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TelemetryItem(
-                label = "THERMAL",
-                value = ThermalGuard.temperatureText(state.thermal.reading),
+                text = ThermalGuard.temperatureText(state.thermal.reading),
                 dot = if (state.thermalActive) PocketColors.Warning else if (state.status == NodeStatus.RUNNING) PocketColors.Running else PocketColors.Faint,
                 breathing = state.status == NodeStatus.RUNNING,
                 modifier = Modifier.weight(1f)
             )
             TelemetryItem(
-                label = "ELECTRUM :50001",
-                value = if (electrum.listening) "LISTENING" else "OFF",
+                text = "ELECTRUM :50001",
                 dot = if (electrum.listening) PocketColors.Running else PocketColors.Faint,
                 breathing = electrum.listening,
                 modifier = Modifier.weight(1f)
             )
             TelemetryItem(
-                label = "ESPLORA :3000",
-                value = if (esplora.listening) "LISTENING" else "OFF",
+                text = "ESPLORA :3000",
                 dot = if (esplora.listening) PocketColors.Running else PocketColors.Faint,
                 breathing = esplora.listening,
                 modifier = Modifier.weight(1f)

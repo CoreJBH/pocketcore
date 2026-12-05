@@ -523,8 +523,33 @@ android {
         // with quick jumps, and SETTINGS' network and sync profile segments share
         // one gradient. versionName moves to 1.4.0; the daemon, the package, the
         // data directory and the signing are unchanged.
-        versionCode = 31
-        versionName = "1.4.0"
+        // versionCode 32: the 1.4.1 pass that brings the shipped screen back to
+        // the design the user approved, plus the tone-down that came with it. No
+        // controller, RPC call, threshold or setting changed. (1) The NODE hero's
+        // newest block tile and its active START / STOP button are no longer a
+        // filled cyan: both are the same quiet navy surface with one cyan outline,
+        // white label, and the four tiles are joined by short dashes with the
+        // duplicate progress hairline and CHAIN TIP line under them removed, so
+        // the card is block height, tiles, one line of telemetry. (2) The
+        // telemetry strip is one row of dot-plus-reading instead of three stacked
+        // label/value pairs. (3) The peer list's flags are drawn from the app's
+        // three blues at 20x14 dp (bands, Nordic crosses, a crescent, a checkered
+        // shield) with a two-letter badge for a country it cannot draw, instead of
+        // a system emoji under a colour blend inside a bordered box, and the rows
+        // are tighter. (4) The live pulse is open water across the whole card - a
+        // continuous sum of three sines whose amplitude and speed follow the
+        // log1p/EMA energy of the measured bytes and a block's swell - not a
+        // time-series sparkline pinned to the left floor; a running node keeps a
+        // 3-5% breath and a stopped one freezes. (5) Every filled accent surface
+        // in all four tabs (START/STOP on the other tabs, LOAD SNAPSHOT, EXPORT,
+        // selected segments) moved from the #38BDF8/#67E8F9 gradient to a deep
+        // #1D4ED8-to-#0E7490 sea gradient with white text, because the bright one
+        // was painful to look at on an OLED panel at night. (6) The SYNC hero's
+        // light sweep plays once for 1.15 s when the tab opens instead of looping
+        // every 4.6 s. versionName moves to 1.4.1; the daemon, the package, the
+        // data directory and the signing are unchanged.
+        versionCode = 32
+        versionName = "1.4.1"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary(). It is the value pinned above, which the

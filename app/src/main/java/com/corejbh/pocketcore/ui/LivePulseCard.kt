@@ -38,13 +38,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -83,24 +81,8 @@ private const val LOG_FADE_MS = 180
 /** The gap between two log lines; also the step the column moves by. */
 private val LOG_LINE_GAP = 4.dp
 
-/**
- * How long after its last sample a curve is still considered live. Past this the
- * sampler has stopped (the node stopped, or the card went to the background), and
- * the card keeps its last frame instead of redrawing sixty times a second.
- */
-private const val LIVE_WINDOW_MS = 2_500L
-
 /** A frame longer than this is a pause, not a frame: do not integrate across it. */
 private const val MAX_FRAME_MS = 64f
-
-/** The longest interval between two samples the card will follow. */
-private const val MAX_INTERVAL_MS = 2_500f
-
-/** Share of a newly measured cadence the card takes on in one step. */
-private const val INTERVAL_SHARE = 0.35f
-
-/** The time constant of the axis top catching up to a new peak. */
-private const val SCALE_CHASE_MS = 260f
 
 /**
  * `LIVE NODE PULSE`: this node's P2P traffic, one sample a second, and the
@@ -208,56 +190,93 @@ fun LivePulseCard(pulse: LivePulse, running: Boolean, reducedMotion: Boolean = f
     }
 }
 
+/** How tall the water is inside the pulse card. */
+private val SEA_HEIGHT = 76.dp
+
+/** Where the still surface sits in that band, before the wave moves it. */
+private const val SEA_BASE = 0.42f
+
+/** How many points the surface is built from: one every few pixels. */
+private const val SEA_STEPS = 120
+
+/** Two pi, so the wave numbers below read as "cycles across the card". */
+private const val TWO_PI = 6.2831855f
+
+/** How much the water moves when nothing is being transferred, while running. */
+private const val SEA_BREATH = 0.045f
+
+/** The extra movement a window of full traffic adds. */
+private const val SEA_TRAFFIC = 0.30f
+
+/** The lift a freshly accepted block adds for the life of its swell. */
+private const val SEA_IMPULSE = 0.15f
+
+/** The movement a stopped node keeps, frozen: still water, not a dead line. */
+private const val SEA_STILL = 0.022f
+
+/** The surface never takes more than this share of the band. */
+private const val SEA_CEILING = 0.42f
+
+/** Time constant of the surface easing to a new height, in milliseconds. */
+private const val SEA_EASE_MS = 420f
+
+/** Phase speed in radians a second: calm water while idle, quicker when busy. */
+private const val SEA_SPEED_IDLE = 0.55f
+private const val SEA_SPEED_BUSY = 1.60f
+
 /**
- * `LIVE NODE PULSE`'s water: the window's real P2P traffic drawn as a sea.
+ * `LIVE NODE PULSE`'s water: the node's traffic drawn as open water across the
+ * whole card, not as a chart of the last minute.
  *
- * The figure is the same one the sparkline drew - one sample a second of the
- * bytes Core reports, placed left to right by age - but drawn as water rather
- * than as a line with spikes: the surface is the measured series, two layers of
- * fill sit below it, and the crest is a lit edge. Nothing is invented:
+ * The card used to plot one point per second left to right, so a node that had
+ * just started drew a flat line stuck to the left floor and a burst drew a
+ * spike, and the right half of the card was always empty. This is a continuous
+ * surface instead: one smooth curve built from three sines that spans the card
+ * edge to edge, and the measured traffic decides how far it moves and how fast,
+ * never where it is.
  *
- *  - [waveSamples] compresses each sample with `log1p` (a burst stops flattening
- *    the rest of the minute) and smooths it with an asymmetric EMA (fast attack,
- *    slow release), which is what makes a swell rise quickly and fall slowly
- *    instead of mirroring the sample.
- *  - A running node gets a 3-5% breath, a vertical drift of the surface that is
- *    motion, not data: it is switched off the moment the node stops, and the sea
- *    holds its last frame.
- *  - A block this node actually accepted (a `BLOCK` line in [LivePulse.events])
- *    lifts the surface for two and a half seconds: the swell is caused by a real
- *    event, and it decays by itself.
+ *  - The three waves (`sin(2pi t * 1.15 + phase)` plus two smaller ones at other
+ *    multiples) are a picture, not a measurement. They carry no figure and claim
+ *    no rate; that is what the IN/OUT numbers above them are for.
+ *  - [seaEnergy] turns the measured series into one number between 0 and 1: the
+ *    same `log1p` compression and asymmetric EMA the old curve used, divided by
+ *    the window's own peak. A quiet minute is 0, a 2 MB/s block download is near
+ *    1, and no reading of the series can put the surface outside the band.
+ *  - [seaAmplitude] is how far the surface may move: a 3-5% breath while the
+ *    node runs even at zero traffic, up to ~35% at a full window, plus a swell
+ *    for a block this node actually accepted, which decays in 2.6 seconds.
+ *  - A stopped node keeps a small frozen ripple and no phase advance at all: the
+ *    water stops moving the moment the daemon does, and the card stops asking
+ *    for frames.
  *
- * The frame loop follows the card's visibility through [LifecycleResumeEffect]
- * and stops as soon as the tab is gone or the app is behind the home button.
- * Under the thermal guard it runs at 30 fps instead of 60, and every path and
- * brush is remembered, so a long sync does not allocate its way through the
- * battery.
+ * The fill fades out of the crest into the card with no band, no baseline and no
+ * hairline under it; only the crest itself is lit. The frame loop follows the
+ * card's visibility through [LifecycleResumeEffect] and stops as soon as the tab
+ * is gone or the app is behind the home button. Under the thermal guard it runs
+ * at 30 fps instead of 60, and every path is remembered, so a long sync does not
+ * allocate its way through the battery.
  */
 @Composable
 private fun SeaWave(pulse: LivePulse, running: Boolean, reducedMotion: Boolean) {
-    val motion = remember { PulseMotion() }
+    val motion = remember { SeaMotion() }
     val clock = remember { mutableLongStateOf(0L) }
     val surface = remember { Path() }
     val fill = remember { Path() }
-    val backFill = remember { Path() }
     val density = LocalDensity.current
-    val topPadding = with(density) { 8.dp.toPx() }
-    val drift = with(density) { 4.dp.toPx() }
     val stroke = remember(density) {
         Stroke(
-            width = with(density) { 1.4.dp.toPx() },
+            width = with(density) { 1.dp.toPx() },
             cap = StrokeCap.Round,
             join = StrokeJoin.Round
         )
     }
-    val glowStroke = remember(density) {
+    val glow = remember(density) {
         Stroke(
-            width = with(density) { 3.2.dp.toPx() },
+            width = with(density) { 3.dp.toPx() },
             cap = StrokeCap.Round,
             join = StrokeJoin.Round
         )
     }
-    val hairline = remember(density) { with(density) { 1.dp.toPx() } }
 
     // The card's own visibility: the tab leaving and the app going to the
     // background both stop the frame loop, whatever NodeController is sampling.
@@ -282,21 +301,17 @@ private fun SeaWave(pulse: LivePulse, running: Boolean, reducedMotion: Boolean) 
         }
     }
 
+    val energy = remember(pulse.samples, pulse.scale) { seaEnergy(pulse.samples, pulse.scale) }
+
     LaunchedEffect(pulse.updatedAt, visible, running, reducedMotion) {
         if (!visible) return@LaunchedEffect
-        val sampleAt = pulse.updatedAt
-        motion.onSample(sampleAt)
-        val target = waveScale(pulse.scale).toFloat()
+        motion.bind(energy, running)
         var previousFrame = 0L
         var lastDraw = 0L
         while (true) {
             var animating = false
             withFrameNanos { frameNanos ->
-                val step = if (previousFrame == 0L) {
-                    0f
-                } else {
-                    (frameNanos - previousFrame) / 1_000_000f
-                }
+                val step = if (previousFrame == 0L) 0f else (frameNanos - previousFrame) / 1_000_000f
                 previousFrame = frameNanos
                 // 30 fps while the thermal guard is working: a third of the
                 // frames for water nobody is measuring.
@@ -304,11 +319,8 @@ private fun SeaWave(pulse: LivePulse, running: Boolean, reducedMotion: Boolean) 
                     return@withFrameNanos
                 }
                 lastDraw = frameNanos
-                val now = SystemClock.elapsedRealtime()
-                val live = now - sampleAt <= LIVE_WINDOW_MS
-                val settling = motion.chaseScale(target, step.coerceIn(0f, MAX_FRAME_MS))
-                animating = live || settling || running
-                if (animating) clock.longValue = now
+                animating = motion.advance(step.coerceIn(0f, MAX_FRAME_MS), impulse.value)
+                clock.longValue = frameNanos
             }
             if (!animating) return@LaunchedEffect
         }
@@ -317,94 +329,107 @@ private fun SeaWave(pulse: LivePulse, running: Boolean, reducedMotion: Boolean) 
     Canvas(
         Modifier
             .fillMaxWidth()
-            .height(96.dp)
+            .height(SEA_HEIGHT)
     ) {
         val width = size.width
         val height = size.height
-        drawLine(
-            color = PocketColors.Hairline,
-            start = Offset(0f, height - hairline / 2f),
-            end = Offset(width, height - hairline / 2f),
-            strokeWidth = hairline
-        )
-        val now = clock.longValue
-        val updatedAt = pulse.updatedAt
-        val elapsed = if (now > 0L && updatedAt > 0L) {
-            (now - updatedAt).coerceAtLeast(0L).toFloat()
-        } else {
-            0f
+        if (width <= 0f || height <= 0f) return@Canvas
+        val amplitude = height * motion.amplitude
+        val base = height * SEA_BASE
+        val crestTop = (base - amplitude).coerceAtLeast(0f)
+
+        surface.rewind()
+        fill.rewind()
+        for (step in 0..SEA_STEPS) {
+            val x = width * step / SEA_STEPS
+            val y = seaSurfaceY(x, width, base, amplitude, motion.phase)
+            if (step == 0) {
+                surface.moveTo(x, y)
+                fill.moveTo(x, y)
+            } else {
+                surface.lineTo(x, y)
+                fill.lineTo(x, y)
+            }
         }
-        val shape = pulseCurveShape(
-            PulseFrame(
-                values = waveSamples(pulse.samples),
-                scale = waveScale(pulse.scale),
-                elapsedMillis = elapsed,
-                intervalMillis = motion.intervalMillis,
-                width = width,
-                height = height * SEA_SHARE,
-                topPadding = topPadding,
-                windowSeconds = pulse.windowSeconds
+        fill.lineTo(width, height)
+        fill.lineTo(0f, height)
+        fill.close()
+
+        // The water itself: brightest at the crest, gone before the floor, so
+        // there is no band to end and no line to sit on.
+        drawPath(path = fill, brush = PocketGradients.sea(crestTop, height))
+        // And its lit surface: one hairline along the top of the water.
+        drawPath(path = surface, brush = PocketGradients.crest, style = stroke)
+        if (impulse.value > 0.01f) {
+            drawPath(
+                path = surface,
+                color = Color(0xFFE0F2FE).copy(alpha = 0.30f * impulse.value),
+                style = glow
             )
-        ) ?: return@Canvas
-
-        // The breath: a slow vertical drift of the whole surface, 3-5% of the
-        // card's height, and only while the node runs.
-        val seconds = now / 1_000f
-        val breath = if (running) sin(seconds * 0.85f) * height * 0.035f else 0f
-        val swell = impulse.value
-
-        fun emit(path: Path, dy: Float) {
-            val first = shape.segments.first().start
-            path.rewind()
-            path.moveTo(first.x, first.y + dy)
-            shape.segments.forEach { segment ->
-                path.cubicTo(
-                    segment.control1.x,
-                    segment.control1.y + dy,
-                    segment.control2.x,
-                    segment.control2.y + dy,
-                    segment.end.x,
-                    segment.end.y + dy
-                )
-            }
-        }
-
-        fun emitClosed(path: Path, dy: Float) {
-            emit(path, dy)
-            path.lineTo(width, height)
-            path.lineTo(shape.segments.first().start.x, height)
-            path.close()
-        }
-
-        // A second, lower body of water behind the measured one: it is the same
-        // series, pushed down and drifting the other way, which is what gives the
-        // card depth without adding a figure that is not there.
-        emitClosed(backFill, drift * 0.6f + breath * 0.5f - swell * drift * 0.4f)
-        drawPath(path = backFill, brush = PocketGradients.sea, alpha = 0.55f)
-
-        emitClosed(fill, breath - swell * drift * 0.35f)
-        drawPath(path = fill, brush = PocketGradients.sea)
-
-        emit(surface, breath - swell * drift * 0.35f)
-        clipRect(0f, 0f, width, height) {
-            drawPath(path = surface, brush = PocketGradients.crest, style = stroke)
-            if (swell > 0.01f) {
-                drawPath(
-                    path = surface,
-                    color = Color(0xFFE0F2FE).copy(alpha = 0.45f * swell),
-                    style = glowStroke
-                )
-            }
         }
     }
 }
 
-/** How much of the card's height the sea's axis uses; the rest is water. */
-private const val SEA_SHARE = 0.82f
+/**
+ * The height of the surface at [x], in the same pixels as [base].
+ *
+ * Three sines of different lengths and phases, weighted so the sum can never
+ * exceed [amplitude]. It is a shape, not a reading: [amplitude] is the only
+ * thing the node moves, which is why the drawing cannot imply a rate the card
+ * did not measure.
+ */
+internal fun seaSurfaceY(
+    x: Float,
+    width: Float,
+    base: Float,
+    amplitude: Float,
+    phase: Float
+): Float {
+    if (width <= 0f) return base
+    val t = x / width
+    val wave = sin(t * TWO_PI * 1.15f + phase) * 0.55f +
+        sin(t * TWO_PI * 2.35f - phase * 1.35f + 1.7f) * 0.28f +
+        sin(t * TWO_PI * 4.10f + phase * 1.80f + 0.6f) * 0.17f
+    return base - wave * amplitude
+}
 
 /**
- * The samples the sea draws: each byte rate compressed with `log1p` and smoothed
- * with an asymmetric EMA.
+ * How much of the window's peak the node is moving right now, from 0 to 1.
+ *
+ * The series is the one the old curve drew: each sample compressed with `log1p`
+ * and smoothed with the asymmetric EMA of [waveSamples], then read as a share of
+ * [waveScale] of the window's own peak. An idle window is 0 and a window whose
+ * newest second is its busiest is 1, whatever the absolute rate - the surface
+ * says "more than usual lately", which is all a height can honestly say.
+ */
+internal fun seaEnergy(values: List<Double>, scale: Double): Float {
+    val smoothed = waveSamples(values)
+    val peak = waveScale(scale)
+    if (smoothed.isEmpty() || peak <= 0.0) return 0f
+    val share = smoothed.last().coerceAtLeast(0.0) / peak
+    return share.toFloat().coerceIn(0f, 1f)
+}
+
+/**
+ * How far the surface may move, as a share of the water band.
+ *
+ * A running node keeps a 3-5% breath at zero traffic so the card still reads as
+ * live, a full window adds up to [SEA_TRAFFIC], and a block this node accepted
+ * adds [SEA_IMPULSE] for as long as its swell lasts. A stopped node keeps
+ * [SEA_STILL] and nothing else: traffic that is no longer happening cannot make
+ * the water rise.
+ */
+internal fun seaAmplitude(running: Boolean, energy: Float, impulse: Float): Float {
+    if (!running) return SEA_STILL
+    val lifted = SEA_BREATH +
+        SEA_TRAFFIC * energy.coerceIn(0f, 1f) +
+        SEA_IMPULSE * impulse.coerceIn(0f, 1f)
+    return lifted.coerceAtMost(SEA_CEILING)
+}
+
+/**
+ * The samples the surface reads: each byte rate compressed with `log1p` and
+ * smoothed with an asymmetric EMA.
  *
  * Compression keeps a 2 MB/s block download from pressing every other second of
  * the minute onto the floor, and the asymmetric weights are the shape of water:
@@ -436,57 +461,46 @@ private const val WAVE_ATTACK = 0.55
 private const val WAVE_RELEASE = 0.14
 
 /**
- * The few values the graph has to remember between two samples: how far apart
- * the sampler really is, and where the top of the axis is.
+ * The two numbers the surface keeps between frames: how far it moves, and where
+ * its phase is.
  *
- * Neither is snapshot state. They are written and read in the frame loop and the
- * draw that follows it, and making them state would recompose the card sixty
- * times a second for two numbers nothing in the layout uses.
+ * Neither is snapshot state. They are written in the frame loop and read by the
+ * draw that follows it; making them state would recompose the card sixty times a
+ * second for two numbers nothing in the layout uses.
  */
-private class PulseMotion {
-    /** Distance between the last two samples, in milliseconds. */
-    var intervalMillis = DEFAULT_INTERVAL_MILLIS
+private class SeaMotion {
+    /** Share of the band the surface may move by, eased toward its target. */
+    var amplitude = 0f
         private set
 
-    /** Top of the vertical axis, which chases a new peak instead of jumping to it. */
-    var scale = 0f
+    /** Position of the wave, in radians; never wraps, so the shape is seamless. */
+    var phase = 0f
         private set
 
-    private var lastSampleAt = 0L
+    private var targetAmplitude = 0f
+    private var speed = 0f
 
-    /** A sample arrived: follow the cadence it arrived on. */
-    fun onSample(atMillis: Long) {
-        if (atMillis <= 0L) {
-            lastSampleAt = 0L
-            return
-        }
-        val previous = lastSampleAt
-        lastSampleAt = atMillis
-        if (previous == 0L) return
-        val measured = (atMillis - previous).toFloat()
-        if (measured < MIN_INTERVAL_MILLIS || measured > MAX_INTERVAL_MS) return
-        // The sampler is not exactly one second: every pass waits for two RPC
-        // replies and then for the rest of the second. Following the measured
-        // interval keeps the slide in step with the samples, so a sample never
-        // arrives while the line is still short of the edge.
-        intervalMillis += (measured - intervalMillis) * INTERVAL_SHARE
+    /** Takes the new targets from the latest sample; the surface eases to them. */
+    fun bind(energy: Float, running: Boolean) {
+        targetAmplitude = seaAmplitude(running, energy, 0f)
+        speed = if (running) SEA_SPEED_IDLE + (SEA_SPEED_BUSY - SEA_SPEED_IDLE) * energy else 0f
     }
 
-    /** Moves the axis top toward [target]; true while it is still moving. */
-    fun chaseScale(target: Float, frameMillis: Float): Boolean {
-        if (!target.isFinite() || target <= 0f) return false
-        // The first frame after the card appears has no previous frame to
-        // measure against, and an axis that grows out of zero would draw the
-        // window as a slope on the way in: the first target is taken as it is.
-        if (scale <= 0f) {
-            scale = target
-            return true
-        }
-        if (frameMillis <= 0f) return false
-        val eased = scale + (target - scale) * (1f - exp(-frameMillis / SCALE_CHASE_MS))
-        val moving = abs(eased - scale) > 0.05f
-        scale = if (moving) eased else target
-        return moving
+    /**
+     * Moves the surface by one frame; true while it is still moving.
+     *
+     * [impulse] is the accepted-block swell, which is added on top of the
+     * target rather than folded into it so a block lifts the water even when the
+     * window's traffic is quiet.
+     */
+    fun advance(frameMillis: Float, impulse: Float): Boolean {
+        val target = (targetAmplitude + SEA_IMPULSE * impulse.coerceIn(0f, 1f))
+            .coerceAtMost(SEA_CEILING)
+        if (frameMillis <= 0f) return true
+        val eased = 1f - exp(-frameMillis / SEA_EASE_MS)
+        amplitude += (target - amplitude) * eased
+        phase += (frameMillis / 1_000f) * speed
+        return speed > 0f || impulse > 0.01f || abs(target - amplitude) > 0.002f
     }
 }
 
