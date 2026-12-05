@@ -2,6 +2,93 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 31 — the 1.4.0 design pass
+
+Built on 2026-12-05 (Asia/Seoul) from `main` at `175da8a`. A design pass across
+the four tabs and nothing else: the controllers, the RPC calls, the thresholds
+and the settings are the code that shipped in versionCode 30, and what moved is
+the surfaces they are drawn on - one backdrop for the app, a hero card per tab,
+the accent spent only where it means something, the live pulse card's measured
+bytes drawn as water, and the chain track, telemetry strip, log feed, peer flags
+and lookup fields redrawn. The diff `729e39d..175da8a` touches twelve files under
+`app/src/main/java/.../ui/` (one of them new, `Design.kt`), one new test file,
+the `versionCode`/`versionName` block and the comment above it in
+`app/build.gradle.kts`, and `README.md`; no file under `core/`, `electrum/`,
+`esplora/`, the manifest, the resources or the daemon build changed. The
+daemon, the package, the data directory, the signing, the RPC and P2P ports, the
+two loopback servers, the thermal guard, the sync profiles and the AssumeUTXO
+handling are the same code as versionCode 30, and both wallet servers still
+default to off.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.4.0 (versionCode 31) |
+| Release | <https://github.com/CoreJBH/pocketcore/releases/tag/v1.4.0>, published 2026-12-05 (Asia/Seoul) from `main` at `175da8a` |
+| Release APK | `pocketcore-v1.4.0-vc31.apk`, 8,637,979 bytes, SHA-256 `27f66346a2a09633121e8d4d8d0287834f8406c93077f37c9168830e36df1cec`; read back out of the published asset: `aapt2 dump badging` reports `com.corejbh.pocketcore`, versionCode 31, versionName 1.4.0, `zipalign -c 4` passes, and the signer is the release certificate below |
+| Bundle | `pocketcore-v1.4.0-vc31.aab`, 10,489,852 bytes, SHA-256 `6248460d3ae538d3ff99d289e1c759abadf8771fd88f98c28a033bffd7309477`, signed with the same certificate (`keytool -printcert -jarfile`); attached to the release, not uploaded to Play - `alpha` keeps the versionCode 22 bundle in its private test |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; identical to the `v1.3.2` APK, read back out of the published file's v2 signing block) |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged, read back out of this APK and equal to the value pinned in `app/build.gradle.kts`) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17, Kotlin 2.0.21 |
+| Lint | 0 errors, 23 warnings, 3 hints in `lintDebug` (`abortOnError = true`), the same set as versionCode 30; none in a file this build changed |
+| Unit tests | 617 passing in `testDebugUnitTest`, 0 failures, 0 skipped; 611 before this build, all 6 new ones in `WaveSeaTest` (an idle window stays flat, a burst rises faster than it falls and keeps falling, `log1p` keeps a 40 KB/s second visible beside a 2 MB/s one, the axis top is in the same compressed space, an empty window stays empty, negative or broken rates never draw below the floor). No `bitcoind` is installed in this container, so the 7 live-node tests that need `POCKETCORE_LIVE_BITCOIND` (624 with them) were not in the run |
+
+The checks that ran were `:app:testDebugUnitTest` (617 tests), `:app:lintDebug`
+(0 errors), `:app:assembleRelease` and `:app:bundleRelease` with the existing
+release keystore; `verify-english.py` reports the Korean summary at the end of
+`PRIVACY.md` and nothing else, and the added lines of this diff contain no
+non-English character. The release invocations needed
+`--no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx1200m -XX:MaxMetaspaceSize=384m"`
+and `-Dkotlin.daemon.jvm.options=-Xmx512m` in this container: with the 2 GiB
+heap in `gradle.properties` the daemon died inside `minifyReleaseWithR8`
+(`hs_err_pid37.log`, `mmap ... committing reserved memory`), because the
+container caps a process's data segment at 2 GiB. The flags live in the build
+command, not in the repository. The published file was read back after upload,
+not taken on the release notes' word: `gh release download v1.4.0` fetched the
+asset, `sha256sum -c SHA256SUMS.txt` reports `OK`, `aapt2 dump badging` reports
+`com.corejbh.pocketcore`, versionCode 31, versionName 1.4.0, minSdk 26 and
+targetSdk 36, `apksigner verify --print-certs` reports APK Signature Scheme v2
+and the release certificate above as the only signer, `zipalign -c 4` passes,
+and the asset digest GitHub stored (`sha256:27f66346...1cec`) is the one in the
+table.
+
+### What was reviewed, and what it found
+
+A cross review of `729e39d..175da8a` read the whole diff and checked the points
+this release is judged on - the daemon still unpatched, the package and version
+identifiers, the plain-English/plain-dollar UI, no brand text outside the package
+id, and the stability of the new drawing and animation code - and found no
+Critical or High defect. The frame loop has one exit: it stops when the card is
+not live, not settling and the node is not running, it is cancelled with the
+composition, it is gated on the tab's visibility through `LifecycleResumeEffect`,
+and the animated values are read inside `drawBehind` so they invalidate the draw
+phase only. What it did find, left for a later patch rather than blocking the
+release:
+
+- **The country badge's cyan tone needs Android 10.** `FlagBadge` draws a
+  `BlendMode.Color` rectangle over the flag emoji. Compose 1.7.6 applies that
+  mode through `android.graphics.BlendMode` only from API 29; below that it maps
+to a PorterDuff mode, `BlendMode.Color` has none, and the mapping falls back to
+  `SRC_OVER`. On Android 8.0-9.0 the flag therefore gets a plain 45% cyan wash on
+  top instead of having its colour replaced - the emoji is still visible, the
+  tone is not the intended one.
+- **The best block's tail is cut on a phone.** EXPLORE's chain status hero draws
+  the full 64-character hash in one line with `TextOverflow.Ellipsis`, so the
+  accented last eight characters the design lights never reach the screen; the
+  earlier card used `middleHash` and showed both ends. The head and the opening
+  of the dim middle are what a reader sees.
+- **The snapshot remove control is a 30 dp target.** It replaced a full-width
+  `REMOVE FILE` button with an `x` on the file row, below the 48 dp tap target
+  guidance; the same `onClearSnapshot` path, with `!snapshot.busy` as before.
+- **The SYNC hero's sweep is not throttled by the thermal guard.** `EnergySweep`
+  runs a `rememberInfiniteTransition` while the tab is composed, at the display's
+  frame rate; the pulse card drops to 30 fps under the guard, the sweep does not.
+  A draw-phase-only animation over one band, but it is real battery on a tab left
+  open.
+- **Peer rows lost their dividers.** The rows are separated by their own 8 dp
+  vertical padding now, so a full peer list reads as one block; the expandable
+  detail and its actions are unchanged.
+
 ## versionCode 30 — the 1.3.2 privacy review: four findings
 
 Built on 2026-12-02 (Asia/Seoul) from `main` at `f74d580` plus these four

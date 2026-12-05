@@ -3,7 +3,7 @@
 **A real Bitcoin Core full node in your pocket. Every block checked by SHA-256d and libsecp256k1 on your own phone — no wallet, no accounts, no servers, no fake node.**
 
 <p>
-  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.3.2" src="https://img.shields.io/badge/Android-APK%201.3.2-3ddc84?style=flat-square"></a>
+  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.4.0" src="https://img.shields.io/badge/Android-APK%201.4.0-3ddc84?style=flat-square"></a>
   <img alt="Bitcoin Core 32.1" src="https://img.shields.io/badge/Bitcoin%20Core-32.1-f7931a?style=flat-square">
   <img alt="libsecp256k1" src="https://img.shields.io/badge/signatures-libsecp256k1-38bdf8?style=flat-square">
   <img alt="BIP324 v2 transport" src="https://img.shields.io/badge/P2P-BIP324%20v2-38bdf8?style=flat-square">
@@ -21,7 +21,7 @@ execution and every ECDSA/Schnorr signature check run inside the unmodified
 Bitcoin Core source, built for `aarch64-linux-android`, on the device in your
 hand.
 
-**Download.** Grab `pocketcore-v1.3.2-vc30.apk` from
+**Download.** Grab `pocketcore-v1.4.0-vc31.apk` from
 [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and install it
 (allow "install unknown apps" for the app you open it with). It is the
 release-signed build, `com.corejbh.pocketcore` - the same app ID and the same
@@ -395,7 +395,7 @@ verify-english.py              fails if any non-English text enters the repo
 
 ## Install
 
-1. Download `pocketcore-v1.3.2-vc30.apk` from
+1. Download `pocketcore-v1.4.0-vc31.apk` from
    [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and copy it
    to the phone, or build it yourself with `./gradlew :app:assembleRelease`
    (which needs `keystore/keystore.properties`, see below).
@@ -423,16 +423,16 @@ cannot change what runs. GitHub only lets a token with the `workflows` scope
 add a file under `.github/workflows/`, so the repository keeps it in `docs/ci/`
 and the owner installs it there once.
 
-The current release APK is `pocketcore-v1.3.2-vc30.apk`, 8,607,639 bytes
+The current release APK is `pocketcore-v1.4.0-vc31.apk`, 8,637,979 bytes
 with SHA-256
-`84dff280f284eb0640665762d474aae1b9710e78b9610c256ecf185704f56994`; the full
+`27f66346a2a09633121e8d4d8d0287834f8406c93077f37c9168830e36df1cec`; the full
 build record, including the bundled daemon's own hash, is in
 [docs/BUILD-RECORD.md](docs/BUILD-RECORD.md) and can be reproduced from the
 source with `./gradlew :app:assembleRelease`. The published file is read back
 after upload - `aapt2 dump badging`, `apksigner verify` and `zipalign -c` - so
 the size, the hash and the signer here are the ones the file has, not the ones a
 release note claimed. The Play `alpha` track still runs versionCode 22 in its
-14-day private test, so this GitHub APK is eight versionCodes ahead of what Play
+14-day private test, so this GitHub APK is nine versionCodes ahead of what Play
 serves; both are signed with the same key, and the Play build catches up when
 the next bundle is uploaded.
 
