@@ -87,9 +87,10 @@ fun SyncScreen(
         )
         SpacerH(12)
 
-        // The tab's one hero: the chain states, the bar that fills as they are
-        // verified, and a sweep of cyan light that says the card is live.
-        HeroSurface(sweep = true) {
+        // The tab's one hero: the chain states and the bar that fills as they
+        // are verified. The cyan sweep that ran across the card is off
+        // (versionCode 35); the card, its border and its layout are unchanged.
+        HeroSurface(sweep = false) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionLabel("Chain states", Modifier.weight(1f))
                 Text(

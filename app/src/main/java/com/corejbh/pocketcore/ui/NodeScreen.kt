@@ -104,6 +104,7 @@ fun NodeScreen(
             // it applies to, and the other stays visible but inert. The one that
             // applies is the gradient button; the inert one keeps the inset
             // surface, so which of the two is live is read before the label.
+            // STOP keeps the inset surface in every state (versionCode 35).
             val canStart = state.status == NodeStatus.STOPPED ||
                 state.status == NodeStatus.ERROR ||
                 state.status == NodeStatus.WAITING
@@ -123,7 +124,7 @@ fun NodeScreen(
                 text = if (state.status == NodeStatus.STOPPING) "STOPPING" else "STOP",
                 onClick = onStop,
                 enabled = canStop,
-                outlineGlow = canStop && !startPrimary,
+                outlineGlow = false,
                 tint = if (canStop) PocketColors.Text else PocketColors.Faint,
                 modifier = Modifier.weight(1f)
             )

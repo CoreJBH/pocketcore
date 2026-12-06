@@ -556,8 +556,18 @@ android {
         // unchanged. One argument in SyncScreen.kt, nothing else. versionName
         // moves to 1.4.3; the daemon, the package, the data directory and the
         // signing are unchanged.
-        versionCode = 34
-        versionName = "1.4.3"
+        // versionCode 35: no glow ring on STOP. While a node ran, the STOP
+        // button was the live one and drew ActionButton's cyan outline and
+        // soft ring, which the screen's owner read as a border the button
+        // should not have. Its outlineGlow is now false in every state; START
+        // keeps its gradient when it applies, and the STOP label and its
+        // enabled state are unchanged. The SYNC hero also stops carrying its
+        // cyan sweep, so nothing moves across the CHAIN STATES card. Two
+        // arguments, one in NodeScreen.kt and one in SyncScreen.kt, nothing
+        // else. versionName moves to 1.4.4; the daemon, the package, the data
+        // directory and the signing are unchanged.
+        versionCode = 35
+        versionName = "1.4.4"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary(). It is the value pinned above, which the
