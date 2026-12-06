@@ -2,6 +2,134 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 36 — a dark and a light theme
+
+Built on 2026-12-06 (Asia/Seoul) from `main` at `b7d57ca`, one commit on top of
+the 1.4.4 documentation commit `b8de464`. The app gains a second colour theme, a
+`Dark` / `Light` chooser on the SETTINGS tab, and nothing else: no layout,
+padding, type, icon, control or controller moved, and the live pulse card and its
+wave are the same code.
+
+The diff `b8de464..b7d57ca` touches fourteen files, 606 insertions and 106
+deletions: `ui/Theme.kt` (+257/-41, the two palettes, the composition local and
+the themed `PocketCoreTheme`), `ui/ThemeTest.kt` (+142, new), `ui/Design.kt`
+(+76/-36, the gradients and the backdrop now read the palette), `core/NodeSettings.kt`
+(+30/-2, the `AppTheme` field, its preference read and its suspend setter),
+`ui/Components.kt` (+21/-9, the card glass in `CardBox` and `StatTile` and the
+`primary` surface in `ActionButton`), `ui/SettingsScreen.kt` (+24/-0, the APPEARANCE
+card and its callback), `app/build.gradle.kts` (+18/-2, the version pair and its
+record comment), `README.md` (+14/-5, the badge, the file names and a paragraph on
+the two themes), `ui/SplashScreen.kt` (+9/-6, one colour read lifted above a draw
+lambda), `ui/PocketCoreApp.kt` (+9/-1, the Scaffold fill and the theme callback),
+`ui/NodeScreen.kt` (+3/-2, STOP's `primary` argument), `ui/ElectrumCard.kt` and
+`ui/EsploraCard.kt` (one token each, the label on a bright status pill) and
+`ui/ExploreScreen.kt` (+1, `@Composable` on `emphasizedHash`). No file under
+`core/` other than the settings store, `electrum/`, `esplora/`, the service, the
+manifest, the resources or the daemon build changed, so the RPC and P2P ports, the
+two loopback servers, the thermal guard, the sync profiles, the AssumeUTXO
+handling and every other behaviour are the same code as versionCode 35.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.5.0 (versionCode 36) |
+| Release | <https://github.com/CoreJBH/pocketcore/releases/tag/v1.5.0>, published 2026-12-06 (Asia/Seoul) from `main` at `b7d57ca` |
+| Release APK | `pocketcore-v1.5.0-vc36.apk`, 8,656,435 bytes, SHA-256 `5c72bb6d900ecf9a66d02fa7cfc983eda589bfe32fa34756a7a8cf0687f8c6fd`; read back out of the published asset: `aapt2 dump badging` reports `com.corejbh.pocketcore`, versionCode 36, versionName 1.5.0, minSdk 26, targetSdk 36, `zipalign -c 4` passes, and the signer is the release certificate below |
+| Bundle | `pocketcore-v1.5.0-vc36.aab`, 10,557,388 bytes, SHA-256 `0f1c3a976301c36a2e6fcaf2c51b9345593b7241ada22ca72ee5e20b41585fc7`, signed with the same certificate (`keytool -printcert -jarfile`); attached to the release, not uploaded to Play - `alpha` keeps the versionCode 22 bundle in its private test |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; identical to the `v1.4.4`, `v1.4.3` and `v1.4.2` APKs, read back out of the published file's v2 signing block) |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged; the file inside the APK is byte-for-byte the one in `app/src/main/jniLibs/arm64-v8a/`, equal to the value pinned in `app/build.gradle.kts`) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17, Kotlin 2.0.21 |
+| Lint | 0 errors, 18 warnings, 3 hints in `lintDebug` (`abortOnError = true`), the same set as versionCode 35; none in a file this build changed |
+| Unit tests | 635 tests, 0 failures, 0 errors, 0 skipped - the 626 of versionCode 35 plus the 9 new tests in `ui/ThemeTest.kt` (the live-node suites that need `POCKETCORE_LIVE_BITCOIND` did not run in this container) |
+| Build memory | This container has 2 vCPUs and 3.9 GiB of RAM, and it caps a process's data segment at 2 GiB: a daemon at the project's usual `-Xmx2048m` was killed in `minifyReleaseWithR8` with `Native memory allocation (mmap) failed`. The APK and the bundle were built with `--no-daemon --no-parallel -Dorg.gradle.workers.max=1 -Dorg.gradle.jvmargs="-Xmx1024m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"` |
+
+### What changed
+
+- **The tokens moved behind a palette.** `ui/Theme.kt` defines `PocketPalette`, two
+  values of it (`DeepBluePalette` for `DARK`, `OceanGlassPalette` for `LIGHT`) and
+  `LocalPocketPalette`, and `PocketCoreTheme` provides the one the stored setting
+  names. `PocketColors` and `PocketGradients` keep every property name the four
+  tabs already read - `PocketColors.Text`, `PocketGradients.accent` - as composable
+  getters over that local, which is why the screens follow a theme without being
+  rewritten.
+- **The room.** `AuraBackdrop` now paints the palette's backdrop gradient and its
+  one radial glow instead of one fixed navy fill and one cyan aura: a low deep-sea
+  glow in the lower half of the window under `DARK`, a faint white glow at the top
+  under `LIGHT`. The Scaffold's own fill is the top of that gradient, so the light
+  theme has no dark strip under the status bar, and the bottom tab bar keeps its
+  own navy chrome in both themes.
+- **The cards.** `CardBox`, `StatTile` and `HeroSurface` paint the palette's glass
+  (a vertical tint with the palette's alpha and a hairline in the palette's border
+  colour) instead of a flat fill, so a card is translucency over the room. Under
+  `LIGHT` the card stays dark navy glass rather than becoming white, which is what
+  keeps every white figure at the contrast it was drawn for.
+- **STOP.** `ActionButton` gained a `primary` surface and the NODE tab passes it
+  for STOP: a deep blue ramp (`#14305F` to `#0C1E44`) with a white label under
+  `DARK`, the card's own glass with a white label under `LIGHT`. Neither is a white
+  slab - a white button under a thumb reads as the thing to press, and STOP is not
+  that - and START's own quiet surface is unchanged.
+- **The switch.** `AppTheme` (`DARK`, `LIGHT`, each with its label) is a field on
+  `NodeSettingsState`, defaulting to `DARK` so an upgrade from 1.4.4 looks the same
+  until the user chooses otherwise. It is read from and written to the `theme`
+  preference through `NodeSettings.edit`, the same suspend, `commit()`-backed path
+  as every other setting, and `PocketCoreTheme` collects that state, so a press on
+  a chip republishes the state and all four tabs recompose - no restart.
+- **SETTINGS.** The tab opens with an APPEARANCE card: two chips (`Dark`, `Light`)
+  in the same segmented row the network and storage cards already use, and one line
+  of explanation. Everything below it on that screen is the same order and the same
+  code as versionCode 35.
+- **Reads that had to move.** A colour token is now a composable read, so five
+  values used inside `drawBehind` lambdas are read above them first - the splash
+  halo, the hero's corner bloom, the once-per-open energy sweep, the glow ring
+  around a focused field and the START button's inner bloom - and
+  `ExploreScreen.emphasizedHash()` is annotated `@Composable`. Each of them draws
+  exactly the colour it drew before; no draw path, size or offset changed.
+- **One token on the status pills.** The dark label on the bright green and amber
+  pills used `PocketColors.Background` as its colour, which would have turned that
+  text bright cyan under the light theme. It reads `PocketColors.OnTone` now, which
+  is near-black in both palettes.
+
+### How it was checked
+
+- `:app:testDebugUnitTest` - 635 tests, 0 failures, 0 errors, 0 skipped, of which
+  9 are new in `ui/ThemeTest.kt`: `DARK` is the default and a stored name
+  round-trips; body text on the card is at least 7:1 and secondary text at least
+  4.5:1 in both palettes, and the accent at least 3:1; the card stays a dark glass
+  surface in both; the light theme never fills STOP white and its label stays at
+  7:1 on the surface; the dark theme's STOP stays a deep blue surface; bright
+  status pills keep a dark label on both; the tab bar and the launch canvas are
+  navy under both; the light backdrop really is bright and the dark one really is
+  nearly black. The card and the STOP surface are composited the way Compose paints
+  them (each translucent layer over the backdrop) before the ratio is taken.
+- `:app:lintDebug` - 0 errors, 18 warnings, 3 hints, the same set as versionCode
+  35 and none of them in a file this build changed.
+- `:app:assembleRelease` and `:app:bundleRelease` signed with
+  `keystore/pocketcore-release.jks`; `apksigner verify --print-certs` reports the
+  release certificate as the APK's only signer, the AAB carries the same
+  certificate under `keytool -printcert -jarfile`, `zipalign -c 4` passes, and
+  `aapt2 dump badging` reads back `com.corejbh.pocketcore`, versionCode 36,
+  versionName 1.5.0.
+- `lib/arm64-v8a/libbitcoind.so` was extracted from the APK and compared with
+  `app/src/main/jniLibs/arm64-v8a/libbitcoind.so`: identical bytes, and identical to
+  the `v1.4.4` APK's copy, so the daemon shipped is the unmodified Bitcoin Core
+  32.1 build.
+- `python3 verify-english.py` - no non-English character in the app source; the
+  only hits are the Korean translation in `PRIVACY.md`, which was there before
+  this build.
+- The published assets were downloaded again from the release and re-read:
+  `pocketcore-v1.5.0-vc36.apk` and the AAB match the hashes above, `SHA256SUMS.txt`
+  verifies both (`sha256sum -c`), `aapt2 dump badging` gives
+  `com.corejbh.pocketcore`, versionCode 36, versionName 1.5.0, and
+  `apksigner verify --print-certs` on the downloaded APK gives the certificate
+  above.
+- The palette itself was rendered off-device from the values in `Theme.kt` (a
+  colour proof of the NODE tab: backdrop gradient, glass card, tiles, START and
+  STOP, tab bar) to look at the two rooms before the APK went out.
+- Not checked here: the theme on a handset. The container builds and signs the APK
+  but cannot run it, so "the four tabs follow the chip without a restart" and "the
+  light theme reads as daylight" are established by the code, the unit tests and
+  the colour proof, not by a screenshot of the running app.
+
 ## versionCode 35 — no glow ring on STOP, no sweep on CHAIN STATES
 
 Built on 2026-12-06 (Asia/Seoul) from `main` at `bd71230`, one commit on top of
