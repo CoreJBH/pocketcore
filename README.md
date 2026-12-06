@@ -64,6 +64,14 @@ for the `scriptPubKey`s those derived keys produce. Private keys, WIF strings an
 seed phrases are refused before they reach the node, and the daemon is compiled
 with `ENABLE_WALLET=OFF`, so there is no key store to fill even if someone tried.
 
+**A snapshot is a shortcut, and it is paid back.** An AssumeUTXO `.dat` file
+carries the hash of the UTXO set at a height compiled into Core, so loading it
+reaches the tip in minutes without rebuilding the set. The assumption is written
+down rather than hidden: Core starts a second chainstate and validates the chain
+from genesis in the background, block by block, until the snapshot it started
+from has been re-derived from proof of work. The SYNC tab shows both states while
+that runs, so "validated" and "assumed" are never the same word on screen.
+
 **Nothing leaves the phone.** The daemon's only network traffic is its own P2P
 connections; RPC binds to `127.0.0.1` with a generated user and password and is
 never exposed to the LAN. The Electrum server follows the same rule: it binds
