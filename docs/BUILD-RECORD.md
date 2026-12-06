@@ -2,6 +2,79 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 35 — no glow ring on STOP, no sweep on CHAIN STATES
+
+Built on 2026-12-06 (Asia/Seoul) from `main` at `bd71230`, one commit on top of
+the 1.4.3 documentation commit `3d9de13`. Two pieces of light are removed and
+nothing is added in their place: the STOP button on the NODE tab no longer draws
+`ActionButton`'s cyan outline and soft ring, and the CHAIN STATES card on the
+SYNC tab no longer carries its `sweep` band of cyan light across the card.
+
+The diff `3d9de13..bd71230` touches three files: `ui/NodeScreen.kt` (+2/-1, the
+STOP button's `outlineGlow` argument and a comment line), `ui/SyncScreen.kt`
+(+4/-3, the hero's `sweep` argument and the comment above it) and
+`app/build.gradle.kts` (+12/-2, the `versionCode`/`versionName` pair and its
+record comment). No file under `core/`, `electrum/`, `esplora/`, the service, the
+manifest, the resources, the daemon build or any other screen changed, so the RPC
+and P2P ports, the two loopback servers, the thermal guard, the sync profiles,
+the AssumeUTXO handling and every other surface are the same code as versionCode
+34.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.4.4 (versionCode 35) |
+| Release | <https://github.com/CoreJBH/pocketcore/releases/tag/v1.4.4>, published 2026-12-06 (Asia/Seoul) from `main` at `bd71230` |
+| Release APK | `pocketcore-v1.4.4-vc35.apk`, 8,647,747 bytes, SHA-256 `21010d0ed9d26d3b2273862b07f4aa3c0dfece83feac1a01b454aab9a53a5984`; read back out of the published asset: `aapt2 dump badging` reports `com.corejbh.pocketcore`, versionCode 35, versionName 1.4.4, minSdk 26, targetSdk 36, `zipalign -c 4` passes, and the signer is the release certificate below |
+| Bundle | `pocketcore-v1.4.4-vc35.aab`, 10,512,423 bytes, SHA-256 `b5d271b28f549154b4a29df70efda80a18d1ee3cad1ca34f9e1a26843739029b`, signed with the same certificate (`keytool -printcert -jarfile`); attached to the release, not uploaded to Play - `alpha` keeps the versionCode 22 bundle in its private test |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; identical to the `v1.4.3` and `v1.4.2` APKs, read back out of the published file's v2 signing block) |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged; the file inside the APK is byte-for-byte the one in `app/src/main/jniLibs/arm64-v8a/`, equal to the value pinned in `app/build.gradle.kts`) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17, Kotlin 2.0.21 |
+| Lint | 0 errors, 23 warnings, 3 hints in `lintDebug` (`abortOnError = true`), the same set as versionCode 34; none in a file this build changed |
+| Unit tests | 626 tests, 0 failures, 0 errors, 0 skipped (the same count as versionCode 34; the live-node suites that need `POCKETCORE_LIVE_BITCOIND` did not run in this container) |
+| Build memory | This container has 2 vCPUs and 3.9 GiB of RAM, and it caps a process's data segment at 2 GiB. A Gradle daemon at the project's usual `-Xmx1300m` was killed in `lintVitalAnalyzeRelease` with `Native memory allocation (mmap) failed to map 4784128 bytes`, so the APK was built with `--no-daemon --no-parallel -Dorg.gradle.workers.max=1 -Dorg.gradle.jvmargs="-Xmx1150m -XX:MaxMetaspaceSize=448m -XX:ReservedCodeCacheSize=128m -XX:+UseSerialGC"`, and the bundle with the same isolation and `-Xmx1400m` |
+
+### What changed
+
+- **STOP keeps the inset surface.** `ActionButton` paints a 1 dp cyan border and a
+  soft ring when `outlineGlow` is true, and the NODE tab passed
+  `outlineGlow = canStop && !startPrimary`: while a node ran, START was inert and
+  STOP was the live control, so STOP was the glowing one. That ring read as a
+  border the button should not have. The argument is now `false`, so STOP looks
+  the same whether it is live or inert; its label, its enabled states and the
+  inset START shows while it is inert are unchanged, and START still takes the
+  gradient when it applies.
+- **The CHAIN STATES card holds still.** `SyncScreen` drew its hero as
+  `HeroSurface(sweep = true)`, and `HeroSurface` runs `EnergySweep` across the
+  card when `sweep` is set - a band of cyan light that crosses once as the tab
+  opens. It is now `sweep = false`. The card's gradient, its hairline border and
+  the low cyan bloom in its top-right corner are drawn by `HeroSurface` itself
+  and are untouched, as are the hero reading, the chain-state rows and their
+  bars.
+
+### How it was checked
+
+- `:app:testDebugUnitTest` - 626 tests, 0 failures, 0 errors, 0 skipped.
+- `:app:lintDebug` - 0 errors, 23 warnings, 3 hints, the same set as versionCode
+  34 and none of them in `NodeScreen.kt` or `SyncScreen.kt`.
+- `:app:assembleRelease` and `:app:bundleRelease` signed with
+  `keystore/pocketcore-release.jks`; `apksigner verify --print-certs` reports the
+  release certificate as the APK's only signer, the AAB carries the same
+  certificate under `keytool -printcert -jarfile`, and `zipalign -c 4` passes.
+- `lib/arm64-v8a/libbitcoind.so` was extracted from the APK and compared with
+  `app/src/main/jniLibs/arm64-v8a/libbitcoind.so`: identical bytes, so the
+  daemon shipped is the unmodified Bitcoin Core 32.1 build.
+- The published assets were downloaded again from the release and re-read:
+  `pocketcore-v1.4.4-vc35.apk` and the AAB match the hashes above,
+  `SHA256SUMS.txt` verifies both (`sha256sum -c`), `aapt2 dump badging` gives
+  `com.corejbh.pocketcore`, versionCode 35, versionName 1.4.4, and
+  `apksigner verify --print-certs` on the downloaded APK gives the certificate
+  above.
+- Not checked here: the two changes on a handset. The container builds and
+  signs the APK but cannot run it, so "STOP shows no ring while the node runs"
+  and "the SYNC card does not sweep" are established by the diff and the build,
+  not by a screenshot.
+
 ## versionCode 34 — a validated chain state keeps its bar
 
 Built on 2026-12-05 (Asia/Seoul) from `main` at `0e33b6e`, one commit on top of
