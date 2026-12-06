@@ -2,6 +2,124 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 37 — the 1.4.4 dark room back, the ocean turned down
+
+Built on 2026-12-06 (Asia/Seoul) from `main` at `4c952eb`, one commit on top of
+the 1.5.0 documentation commit `412464f`. The screen's owner installed 1.5.0,
+compared it with the 1.4.4 build he had been running and said the earlier dark
+room was the better one and the light one was too bright. This build keeps both
+themes and the `APPEARANCE` switch and moves only their colours: DARK is 1.4.4's
+palette value for value, LIGHT is 1.5.0's room with its backdrop turned down
+about a quarter. No layout, padding, type, icon, control, controller or RPC path
+moved, and the live pulse card and its wave are the same code.
+
+The diff `412464f..4c952eb` touches seven files, 198 insertions and 123
+deletions: `ui/Theme.kt` (+72/-47, DARK restored, LIGHT toned down, the aura
+centre re-expressed in widths, the STOP surface removed), `ui/ThemeTest.kt`
+(+96/-22, DARK pinned token by token, the light backdrop's step checked),
+`ui/Design.kt` (+19/-13, the hero back to a linear ramp, the aura placed as 1.4.4
+placed it, the `primary` brush gone), `ui/Components.kt` (+6/-4, `ActionButton`'s
+`primary` argument removed), `ui/NodeScreen.kt` (one argument, STOP's `primary`),
+`app/build.gradle.kts` (+13/-2, the version pair and its record comment) and
+`README.md` (+12/-11, the badge, the download names, the size and hash, and the
+paragraph on the two themes). No file under `core/` other than the settings store
+changed - and it did not change - so the RPC and P2P ports, the two loopback
+servers, the thermal guard, the sync profiles, the AssumeUTXO handling and every
+other behaviour are the same code as versionCode 36.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.5.1 (versionCode 37) |
+| Release | <https://github.com/CoreJBH/pocketcore/releases/tag/v1.5.1>, published 2026-12-06 (Asia/Seoul) from `main` at `4c952eb` |
+| Release APK | `pocketcore-v1.5.1-vc37.apk`, 8,656,363 bytes, SHA-256 `4f1df69ca0a6a610ed85f0dd042149d03e62f3bff31359ca9f4fea2e0039568b`; read back out of the published asset: `aapt2 dump badging` reports `com.corejbh.pocketcore`, versionCode 37, versionName 1.5.1, minSdk 26, targetSdk 36, `zipalign -c 4` passes, and the signer is the release certificate below |
+| Bundle | `pocketcore-v1.5.1-vc37.aab`, 10,556,555 bytes, SHA-256 `76ae22d231fc3c1742635e06bff99eec07d046dd7191a5895785d0b3fdb9847c`, signed with the same certificate (`keytool -printcert -jarfile`); attached to the release, not uploaded to Play - `alpha` keeps the versionCode 22 bundle in its private test |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; identical to the `v1.5.0`, `v1.4.4` and `v1.4.3` APKs, read back out of the published file's v2 signing block) |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged; the file inside the APK is byte-for-byte the one in `app/src/main/jniLibs/arm64-v8a/`, equal to the value pinned in `app/build.gradle.kts`) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17, Kotlin 2.0.21 |
+| Lint | 0 errors, 23 warnings, 3 hints in `lintDebug` (`abortOnError = true`); none in a file this build changed |
+| Unit tests | 636 tests, 0 failures, 0 errors, 0 skipped - the 635 of versionCode 36 plus one, `ui/ThemeTest.kt` now holding 10 tests (the live-node suites that need `POCKETCORE_LIVE_BITCOIND` did not run in this container) |
+| Build memory | A first attempt at `assembleRelease` and `bundleRelease` in one invocation lost its Gradle daemon at `lintVitalAnalyzeRelease` (the container caps a process's data segment at 2 GiB). The APK and the bundle were then built as separate invocations with `--no-daemon --no-parallel --max-workers=1 -Dorg.gradle.workers.max=1 -Dorg.gradle.jvmargs="-Xmx896m -XX:MaxMetaspaceSize=384m -Dfile.encoding=UTF-8"`, and both passed `lintVitalRelease` |
+
+### What changed
+
+- **DARK is 1.4.4 again.** `DeepBluePalette` holds the constants 1.4.4 kept in
+  `Theme.kt` and `Design.kt`: backdrop `#050912` (a two-stop gradient of one
+  colour, so the token stays a list and the fill is flat), `chrome` `#050912`,
+  cards `#0B1220` flat on the `#1E293B` hairline, elevated `#111A2E`, text
+  `#F1F5F9`, muted `#94A3B8`, faint `#64748B`, accent `#38BDF8`, accent deep
+  `#3B82F6`, `onTone` `#050912`, tiles `#10304C` to `#0E1A2E`, hero `#0D1728` to
+  `#0B1220`, running/warning/error unchanged, and the fill ramp `#1D4ED8` to
+  `#0E7490`.
+- **The aura sits where 1.4.4 put it.** `PocketPalette.auraCenter` became
+  `auraCenterY`, measured in shares of the window's *width* both across and down,
+  which is what 1.4.4 did (`0.5 w`, `-0.08 w`, radius `1.15 w`): DARK is
+  `-0.08f` / `1.15f` with the accent at 0.13 and the accent deep at 0.05. LIGHT's
+  glow was `0.06` of the window's height and is now `0.13f` of its width, the
+  same place on a phone-shaped window.
+- **The hero is a linear ramp again.** `PocketGradients.hero` is `linearGradient`
+  (corner to corner), the call 1.4.4 made, instead of the vertical gradient 1.5.0
+  used; DARK's two ends are that build's `#0D1728` and `Card`.
+- **STOP has no surface of its own.** `ActionButton` lost the `primary` argument
+  and `PocketPalette` lost `primaryTop`, `primaryBottom`, `onPrimary` and
+  `primaryBorder`; `PocketGradients.primary` is gone and `NodeScreen` passes STOP
+  what 1.4.4 passed. Both themes now draw STOP as a transparent face on the card
+  with the hairline outline and the text tone - which also removes the light
+  theme's filled STOP, the thing that looked like the button to press.
+- **LIGHT steps down.** Backdrop `#0C74AD` to `#0B559C` to `#0C327E` (was
+  `#00ACE6` / `#0076DE` / `#0C38D0`), the white glow at the top at 0.08 instead of
+  0.10, and the cards `#08183E` at 0.68 with a `#7CC8F5` hairline at 0.38 in
+  place of `#0A1D48`/`#08183E` at 0.68/0.64 with `#8CE0FF` at 0.45. Text, muted,
+  faint, accent, tiles, hero, tab bar and the fill ramp are unchanged.
+- **Everything else is 1.5.0.** The SETTINGS `APPEARANCE` card and its two chips,
+  `AppTheme` and the `theme` preference, the `PocketColors` / `PocketGradients`
+  property names, the layout, the type, the controls and the live pulse card are
+  the same code as versionCode 36.
+
+### How it was checked
+
+- `:app:testDebugUnitTest` - 636 tests, 0 failures, 0 errors, 0 skipped. The 10
+  tests in `ui/ThemeTest.kt` now include `theDarkThemeIsTheRoomVersion144Had`,
+  which pins every DARK token (background, chrome, aura colours, centre and
+  radius, card glass and hairline, elevated, text tones, accent, tiles, hero,
+  status tones and both gradient ends) to the 1.4.4 value, so a later tidy-up
+  cannot drift the room; `theDarkBackdropIsTheFlatNearBlackCanvas` (both stops
+  equal, luminance under 0.01); `theLightBackdropIsDaylightWithoutTheGlare` (top
+  luminance between 0.10 and 0.20, strictly darker at each stop, still blue);
+  `theLightRoomKeepsItsChipsOnDarkGlass` (the `#08183E` / `#7CC8F5` glass and a
+  card under 0.06 luminance); and the unchanged reading guarantees - body text at
+  7:1 on the card, secondary text at 4.5:1, the accent at 3:1, a card hairline
+  that stays dim over the glass, dark labels on the bright status pills and a
+  navy tab bar under both themes.
+- `:app:lintDebug` - 0 errors, 23 warnings, 3 hints, none of them in a file this
+  build changed; `lintVitalRelease` passed inside `bundleRelease`.
+- `:app:assembleRelease` and `:app:bundleRelease` signed with
+  `keystore/pocketcore-release.jks`; `apksigner verify --print-certs` reports the
+  release certificate as the APK's only signer, the AAB carries the same
+  certificate under `keytool -printcert -jarfile`, `zipalign -c 4` passes, and
+  `aapt2 dump badging` reads back `com.corejbh.pocketcore`, versionCode 37,
+  versionName 1.5.1.
+- `lib/arm64-v8a/libbitcoind.so` was extracted from the APK and compared with
+  `app/src/main/jniLibs/arm64-v8a/libbitcoind.so`: identical bytes
+  (`6becfe26...a8c74f02`), so the daemon shipped is the unmodified Bitcoin Core
+  32.1 build.
+- `python3 verify-english.py` - no non-English character in the app source; the
+  only hits are the Korean translation in `PRIVACY.md`, which was there before
+  this build.
+- The published assets were downloaded again from the release and re-read:
+  `pocketcore-v1.5.1-vc37.apk` and the AAB match the hashes above,
+  `SHA256SUMS.txt` verifies both (`sha256sum -c`), `aapt2 dump badging` gives
+  `com.corejbh.pocketcore`, versionCode 37, versionName 1.5.1, `zipalign -c 4`
+  passes, `apksigner verify --print-certs` gives the certificate above, and the
+  daemon inside the downloaded APK still hashes to `6becfe26...a8c74f02`.
+- Both rooms were rendered off-device from the values in `Theme.kt` - the NODE
+  tab as 1.5.0 and as 1.5.1, DARK and LIGHT side by side
+  (`preview-both.png`) - to look at the change before the APK went out.
+- Not checked here: the themes on a handset. The container builds and signs the
+  APK but cannot run it, so "the NODE tab looks like 1.4.4 again" and "the light
+  room is calmer" are established by the palette values, the unit tests and the
+  colour proof, not by a screenshot of the running app.
+
 ## versionCode 36 — a dark and a light theme
 
 Built on 2026-12-06 (Asia/Seoul) from `main` at `b7d57ca`, one commit on top of
