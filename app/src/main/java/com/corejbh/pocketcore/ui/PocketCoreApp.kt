@@ -63,7 +63,10 @@ fun PocketCoreApp() {
     }
 
     Scaffold(
-        containerColor = PocketColors.Background,
+        // The top of the theme's backdrop, not the tab bar's navy: the gradient
+        // starts on the first pixel under the status bar, so the light theme has
+        // no dark strip above its ocean.
+        containerColor = PocketColors.BackdropTop,
         // The activity draws edge to edge, so the Scaffold itself has to keep the
         // status bar, the display cutout and the system navigation bar clear of
         // app UI. The bottom bar takes care of its own navigation bar inset.
@@ -134,6 +137,11 @@ fun PocketCoreApp() {
                     // A choice about this window, not about the node: the
                     // activity watches the setting and applies it in place.
                     onScreenPrivacyChange = { enabled -> NodeController.setScreenPrivacy(enabled) },
+                    // Also a choice about this window: the theme is read by
+                    // PocketCoreTheme, so the write redraws every tab.
+                    onThemeChange = { theme ->
+                        scope.launch { NodeController.settings.setTheme(theme) }
+                    },
                     onRebuildAsFull = { scope.launch { NodeController.rebuildChainAsFull() } },
                     onWipeData = { scope.launch { NodeController.wipeNodeData() } }
                 )

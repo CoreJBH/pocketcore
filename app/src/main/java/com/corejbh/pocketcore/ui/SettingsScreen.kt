@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.corejbh.pocketcore.BuildConfig
+import com.corejbh.pocketcore.core.AppTheme
 import com.corejbh.pocketcore.core.BitcoinNetwork
 import com.corejbh.pocketcore.core.DescriptorScanController
 import com.corejbh.pocketcore.core.DescriptorState
@@ -61,6 +62,7 @@ fun SettingsScreen(
     onChargingOnlyChange: (Boolean) -> Unit,
     onTorProxyChange: (Boolean) -> Unit,
     onScreenPrivacyChange: (Boolean) -> Unit,
+    onThemeChange: (AppTheme) -> Unit,
     onSyncProfileChange: (SyncProfile) -> Unit,
     onThermalGuardChange: (Boolean) -> Unit,
     onRebuildAsFull: () -> Unit,
@@ -98,6 +100,28 @@ fun SettingsScreen(
             .padding(horizontal = 18.dp)
     ) {
         ScreenHeader(title = "Settings", subtitle = "Node, wallets, storage and background policy")
+        SpacerH(12)
+
+        CardBox {
+            SectionLabel("Appearance")
+            SpacerH(10)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppTheme.entries.forEach { theme ->
+                    Chip(
+                        text = theme.label,
+                        selected = config.theme == theme,
+                        onClick = { onThemeChange(theme) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            SpacerH(10)
+            Muted(
+                "Dark is the deep blue night room; Light is the ocean daylight room. " +
+                    "Both draw the same screens, and the choice is kept across restarts."
+            )
+        }
+
         SpacerH(12)
 
         CardBox {

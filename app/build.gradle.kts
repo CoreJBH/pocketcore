@@ -566,8 +566,24 @@ android {
         // arguments, one in NodeScreen.kt and one in SyncScreen.kt, nothing
         // else. versionName moves to 1.4.4; the daemon, the package, the data
         // directory and the signing are unchanged.
-        versionCode = 35
-        versionName = "1.4.4"
+        // versionCode 36: two themes. DARK (`D3 - Deep Blue Gradient`) is the
+        // night room the app already had, its backdrop now a navy-to-deep-water
+        // vertical gradient with one low glow in the lower half of the window,
+        // its cards a translucent deep blue glass instead of a flat fill. LIGHT
+        // (`Ocean Bright Glass`) is the daylight room: the backdrop runs cyan to
+        // cobalt, and the cards stay dark navy glass rather than becoming white,
+        // so every figure keeps the white label it was drawn for and the tab bar
+        // stays navy. The SETTINGS tab gains an APPEARANCE section with a Dark /
+        // Light chooser, stored as the `theme` preference beside the others, and
+        // PocketCoreTheme reads it, so a change redraws all four tabs at once and
+        // survives a restart. The colour tokens moved behind a PocketPalette
+        // composition local: the names every screen already used are unchanged.
+        // No layout, padding, type, icon, control or controller changed, and the
+        // live pulse card, its wave and its motion are untouched. versionName
+        // moves to 1.5.0; the daemon, the package, the data directory and the
+        // signing are unchanged.
+        versionCode = 36
+        versionName = "1.5.0"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary(). It is the value pinned above, which the

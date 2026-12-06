@@ -116,6 +116,9 @@ private fun SplashOverlay(onFinished: () -> Unit) {
         onFinished()
     }
 
+    // Read before the draw phase: a colour token is a composable read, and the
+    // halo is painted from a plain draw lambda.
+    val glow = PocketColors.Accent
     Box(
         Modifier
             .fillMaxSize()
@@ -138,12 +141,12 @@ private fun SplashOverlay(onFinished: () -> Unit) {
                 val radius = GlowRadius.toPx()
                 drawCircle(
                     brush = Brush.radialGradient(
-                        0.00f to PocketColors.Accent.copy(alpha = 0.20f * fade),
-                        0.30f to PocketColors.Accent.copy(alpha = 0.175f * fade),
-                        0.46f to PocketColors.Accent.copy(alpha = 0.108f * fade),
-                        0.62f to PocketColors.Accent.copy(alpha = 0.046f * fade),
-                        0.82f to PocketColors.Accent.copy(alpha = 0.012f * fade),
-                        1.00f to PocketColors.Accent.copy(alpha = 0f),
+                        0.00f to glow.copy(alpha = 0.20f * fade),
+                        0.30f to glow.copy(alpha = 0.175f * fade),
+                        0.46f to glow.copy(alpha = 0.108f * fade),
+                        0.62f to glow.copy(alpha = 0.046f * fade),
+                        0.82f to glow.copy(alpha = 0.012f * fade),
+                        1.00f to glow.copy(alpha = 0f),
                         center = centre,
                         radius = radius
                     ),

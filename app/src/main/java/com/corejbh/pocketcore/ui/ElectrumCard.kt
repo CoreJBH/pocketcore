@@ -314,7 +314,7 @@ private fun StatusLine(text: String, tone: androidx.compose.ui.graphics.Color) {
                 .background(tone)
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
-            Text(text = text, color = PocketColors.Background, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+            Text(text = text, color = PocketColors.OnTone, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

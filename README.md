@@ -3,7 +3,7 @@
 **A real Bitcoin Core full node in your pocket. Every block checked by SHA-256d and libsecp256k1 on your own phone — no wallet, no accounts, no servers, no fake node.**
 
 <p>
-  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.4.4" src="https://img.shields.io/badge/Android-APK%201.4.4-3ddc84?style=flat-square"></a>
+  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.5.0" src="https://img.shields.io/badge/Android-APK%201.5.0-3ddc84?style=flat-square"></a>
   <img alt="Bitcoin Core 32.1" src="https://img.shields.io/badge/Bitcoin%20Core-32.1-f7931a?style=flat-square">
   <img alt="libsecp256k1" src="https://img.shields.io/badge/signatures-libsecp256k1-38bdf8?style=flat-square">
   <img alt="BIP324 v2 transport" src="https://img.shields.io/badge/P2P-BIP324%20v2-38bdf8?style=flat-square">
@@ -21,7 +21,7 @@ execution and every ECDSA/Schnorr signature check run inside the unmodified
 Bitcoin Core source, built for `aarch64-linux-android`, on the device in your
 hand.
 
-**Download.** Grab `pocketcore-v1.4.4-vc35.apk` from
+**Download.** Grab `pocketcore-v1.5.0-vc36.apk` from
 [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and install it
 (allow "install unknown apps" for the app you open it with). It is the
 release-signed build, `com.corejbh.pocketcore` - the same app ID and the same
@@ -96,6 +96,15 @@ Every figure on these screens is an RPC answer from the phone's own node.
     <td align="center" colspan="4"><sub>The colorized foreground-service status card while the chain downloads</sub></td>
   </tr>
 </table>
+
+**Two themes, one screen.** SETTINGS opens with an `APPEARANCE` row that switches
+between **Dark** and **Light**, and the choice is saved beside the other settings
+and applied to all four tabs at once. `Dark` is a deep navy room that sinks into
+deep water, with the cards drawn as a translucent deep blue glass; `Light` is a
+daylight ocean, cyan at the top and cobalt at the bottom, with the same dark glass
+cards on it - white figures on both, and the tab bar stays navy in both. Nothing
+but colour changes: the layout, the type, the controls and the live pulse card's
+wave are the same code under either theme.
 
 ## What it does
 
@@ -399,7 +408,7 @@ verify-english.py              fails if any non-English text enters the repo
 
 ## Install
 
-1. Download `pocketcore-v1.4.4-vc35.apk` from
+1. Download `pocketcore-v1.5.0-vc36.apk` from
    [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and copy it
    to the phone, or build it yourself with `./gradlew :app:assembleRelease`
    (which needs `keystore/keystore.properties`, see below).
@@ -427,9 +436,9 @@ cannot change what runs. GitHub only lets a token with the `workflows` scope
 add a file under `.github/workflows/`, so the repository keeps it in `docs/ci/`
 and the owner installs it there once.
 
-The current release APK is `pocketcore-v1.4.4-vc35.apk`, 8,647,747 bytes
+The current release APK is `pocketcore-v1.5.0-vc36.apk`, 8,656,435 bytes
 with SHA-256
-`21010d0ed9d26d3b2273862b07f4aa3c0dfece83feac1a01b454aab9a53a5984`; the full
+`5c72bb6d900ecf9a66d02fa7cfc983eda589bfe32fa34756a7a8cf0687f8c6fd`; the full
 build record, including the bundled daemon's own hash, is in
 [docs/BUILD-RECORD.md](docs/BUILD-RECORD.md) and can be reproduced from the
 source with `./gradlew :app:assembleRelease`. The published file is read back

@@ -77,38 +77,75 @@ object PocketGradients {
      * (versionCode 32). On an OLED phone at night a full-width wall of #67E8F9
      * is glare, and the figure printed on it is the thing that should be bright:
      * the fill now carries [PocketColors.OnAccent] white instead.
+     *
+     * The two ends come from the theme's palette (versionCode 36), so the same
+     * surface is a deep blue ramp under the dark theme and a bright ocean ramp
+     * under the light one.
      */
-    val accent = Brush.linearGradient(
-        colors = listOf(Color(0xFF1D4ED8), Color(0xFF0E7490))
-    )
+    val accent: Brush
+        @Composable get() {
+            val palette = LocalPocketPalette.current
+            return Brush.linearGradient(listOf(palette.gradientStart, palette.gradientEnd))
+        }
 
     /** The same ramp for a progress bar, which is wider than it is tall. */
-    val progress = Brush.horizontalGradient(
-        colors = listOf(Color(0xFF1D4ED8), Color(0xFF0E7490))
-    )
+    val progress: Brush
+        @Composable get() {
+            val palette = LocalPocketPalette.current
+            return Brush.horizontalGradient(listOf(palette.gradientStart, palette.gradientEnd))
+        }
 
     /**
      * The quiet surface of the newest block tile and of an active outline
      * control: dark navy, top to bottom, so the cyan hairline around it is the
      * only light in the shape (versionCode 32).
      */
-    val tile = Brush.verticalGradient(
-        colors = listOf(PocketColors.Tile, PocketColors.TileDeep)
-    )
+    val tile: Brush
+        @Composable get() {
+            val palette = LocalPocketPalette.current
+            return Brush.verticalGradient(listOf(palette.tile, palette.tileDeep))
+        }
+
+    /**
+     * The glass a card is made of: the theme's vertical tint over the backdrop.
+     * A card is translucency over the room, not a slab dropped on it.
+     */
+    val card: Brush
+        @Composable get() {
+            val palette = LocalPocketPalette.current
+            return Brush.verticalGradient(listOf(palette.cardTop, palette.cardBottom))
+        }
 
     /** The hero card's own surface: a shade lighter at the top than the card. */
-    val hero = Brush.linearGradient(
-        colors = listOf(Color(0xFF0D1728), PocketColors.Card)
-    )
+    val hero: Brush
+        @Composable get() {
+            val palette = LocalPocketPalette.current
+            return Brush.verticalGradient(listOf(palette.heroTop, palette.heroBottom))
+        }
 
     /** The hairline that carries the accent on a hero card only. */
-    val heroBorder = Brush.linearGradient(
-        colors = listOf(
-            PocketColors.Accent.copy(alpha = 0.45f),
-            PocketColors.Hairline,
-            PocketColors.AccentDeep.copy(alpha = 0.28f)
-        )
-    )
+    val heroBorder: Brush
+        @Composable get() {
+            val palette = LocalPocketPalette.current
+            return Brush.linearGradient(
+                colors = listOf(
+                    palette.accent.copy(alpha = 0.45f),
+                    palette.cardBorder,
+                    palette.accentDeep.copy(alpha = 0.28f)
+                )
+            )
+        }
+
+    /**
+     * The filled control - STOP. A deep blue ramp in the dark theme and the
+     * card's own glass in the light one: never a white slab, which reads as the
+     * button the hand should go to (versionCode 36).
+     */
+    val primary: Brush
+        @Composable get() {
+            val palette = LocalPocketPalette.current
+            return Brush.verticalGradient(listOf(palette.primaryTop, palette.primaryBottom))
+        }
 
     /**
      * Sky blue to deep water: the live pulse card's sea, fading out of the wave
@@ -141,30 +178,28 @@ object PocketGradients {
 }
 
 /**
- * The app's backdrop: deep space, with one soft cyan aura falling from the top
- * of the window.
+ * The app's backdrop: the theme's room, with one soft glow falling over it.
  *
- * The aura is a single radial gradient drawn behind everything, not a texture
- * per screen: it is the same light on every tab, so switching tabs does not
- * change what the room looks like.
+ * The dark theme is deep space with a low deep-sea glow in the lower half of
+ * the window; the light theme is an ocean from cyan at the top to cobalt at the
+ * bottom (versionCode 36). The glow is a single radial gradient drawn behind
+ * everything, not a texture per screen: it is the same light on every tab, so
+ * switching tabs does not change what the room looks like.
  */
 @Composable
 fun AuraBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    val radiusShare = 1.15f
+    val palette = LocalPocketPalette.current
     Box(
         modifier
             .fillMaxSize()
-            .background(PocketColors.Background)
+            .background(Brush.verticalGradient(colors = palette.backdrop))
             .drawBehind {
-                val radius = size.width * radiusShare
-                val center = Offset(size.width * 0.5f, -size.width * 0.08f)
+                if (palette.auraInner.alpha <= 0f) return@drawBehind
+                val radius = size.width * palette.auraRadius
+                val center = Offset(size.width * 0.5f, size.height * palette.auraCenter)
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(
-                            PocketColors.Accent.copy(alpha = 0.13f),
-                            PocketColors.AccentDeep.copy(alpha = 0.05f),
-                            Color.Transparent
-                        ),
+                        colors = listOf(palette.auraInner, palette.auraOuter, Color.Transparent),
                         center = center,
                         radius = radius
                     ),
@@ -188,6 +223,9 @@ fun HeroSurface(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(24.dp)
+    // Read before the draw phase: a colour token is a composable read, and the
+    // bloom is painted from a plain draw lambda.
+    val bloom = PocketColors.Accent
     Box(
         modifier
             .fillMaxWidth()
@@ -201,7 +239,7 @@ fun HeroSurface(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            PocketColors.Accent.copy(alpha = 0.12f),
+                            bloom.copy(alpha = 0.12f),
                             Color.Transparent
                         ),
                         center = center,
@@ -234,6 +272,7 @@ fun EnergySweep(modifier: Modifier = Modifier) {
         sweep.animateTo(1f, tween(durationMillis = 1_150, easing = LinearEasing))
     }
     val phase = sweep.value
+    val accent = PocketColors.Accent
     Box(
         modifier.drawBehind {
             val band = size.width * 0.42f
@@ -242,7 +281,7 @@ fun EnergySweep(modifier: Modifier = Modifier) {
                 brush = Brush.horizontalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        PocketColors.Accent.copy(alpha = 0.10f),
+                        accent.copy(alpha = 0.10f),
                         Color(0xFF67E8F9).copy(alpha = 0.05f),
                         Color.Transparent
                     ),
@@ -519,12 +558,13 @@ internal val InsetShape = RoundedCornerShape(14.dp)
 /** Applies a soft cyan glow ring behind a focused field. */
 @Composable
 internal fun GlowRing(focused: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val accent = PocketColors.Accent
     Box(
         modifier.drawBehind {
             if (!focused) return@drawBehind
             val inset = 2.dp.toPx()
             drawRoundRect(
-                color = PocketColors.Accent.copy(alpha = 0.16f),
+                color = accent.copy(alpha = 0.16f),
                 topLeft = Offset(inset, inset),
                 size = Size(size.width - inset * 2, size.height - inset * 2),
                 cornerRadius = CornerRadius(14.dp.toPx()),

@@ -216,6 +216,7 @@ private fun ChainStatusCard(state: NodeUiState, onLatestBlock: () -> Unit) {
 }
 
 /** A block hash with its head and tail lit and its middle dimmed. */
+@Composable
 private fun emphasizedHash(hash: String): AnnotatedString {
     val head = 8
     val tail = 8

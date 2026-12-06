@@ -217,7 +217,7 @@ private fun StatusLine(text: String, tone: androidx.compose.ui.graphics.Color) {
         ) {
             Text(
                 text = text,
-                color = PocketColors.Background,
+                color = PocketColors.OnTone,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.SemiBold
             )

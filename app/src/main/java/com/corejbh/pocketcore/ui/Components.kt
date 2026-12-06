@@ -181,15 +181,16 @@ fun ScreenHeader(title: String, subtitle: String? = null) {
 @Composable
 fun CardBox(
     modifier: Modifier = Modifier,
-    background: Color = PocketColors.Card,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(background)
-            .border(1.dp, PocketColors.Hairline, RoundedCornerShape(20.dp))
+            // The theme's glass, not a flat fill (versionCode 36): the card is a
+            // tint over the room, so it takes the colour of whatever it sits on.
+            .background(PocketGradients.card)
+            .border(1.dp, PocketColors.CardBorder, RoundedCornerShape(20.dp))
             .padding(18.dp)
     ) {
         content()
@@ -253,8 +254,8 @@ fun StatTile(label: String, value: String, sub: String?, modifier: Modifier = Mo
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(PocketColors.Card)
-            .border(1.dp, PocketColors.Hairline, RoundedCornerShape(16.dp))
+            .background(PocketGradients.card)
+            .border(1.dp, PocketColors.CardBorder, RoundedCornerShape(16.dp))
             .padding(14.dp)
     ) {
         SectionLabel(label)
@@ -326,6 +327,12 @@ fun InfoRow(
  * above it - a lit cyan fill there was the brightest thing on the screen - while
  * the other tabs' primary actions keep the gradient (versionCode 32).
  *
+ * [primary] is the STOP control's own surface: a deep blue ramp under the dark
+ * theme and the card's glass under the light one, white label either way. It is
+ * deliberately quiet - nothing about it should look like the button the hand is
+ * being asked to press - which is why the light theme does not fill it white
+ * (versionCode 36).
+ *
  * An unavailable button keeps the inset surface and a faint label either way, so
  * which of a pair applies is a difference in weight, not just in colour.
  */
@@ -337,25 +344,30 @@ fun ActionButton(
     filled: Boolean = false,
     modifier: Modifier = Modifier,
     tint: Color = PocketColors.Text,
-    outlineGlow: Boolean = false
+    outlineGlow: Boolean = false,
+    primary: Boolean = false
 ) {
     val shape = RoundedCornerShape(14.dp)
     val lit = enabled && outlineGlow
+    val accent = PocketColors.Accent
     val background = when {
         !enabled -> SolidColor(PocketColors.CardElevated)
+        primary -> PocketGradients.primary
         lit -> PocketGradients.tile
         filled -> PocketGradients.accent
         else -> SolidColor(Color.Transparent)
     }
     val content = when {
         !enabled -> PocketColors.Faint
+        primary -> PocketColors.OnAccent
         filled -> PocketColors.OnAccent
         else -> tint
     }
     val outline = when {
         !enabled -> PocketColors.Hairline
-        lit -> PocketColors.Accent.copy(alpha = 0.70f)
-        filled -> PocketColors.Accent.copy(alpha = 0.40f)
+        primary -> PocketColors.CardBorder
+        lit -> accent.copy(alpha = 0.70f)
+        filled -> accent.copy(alpha = 0.40f)
         else -> PocketColors.Hairline
     }
     Box(
@@ -369,7 +381,7 @@ fun ActionButton(
                 if (!lit) return@drawBehind
                 val inset = 1.5.dp.toPx()
                 drawRoundRect(
-                    color = PocketColors.Accent.copy(alpha = 0.11f),
+                    color = accent.copy(alpha = 0.11f),
                     topLeft = Offset(inset, inset),
                     size = Size(size.width - inset * 2, size.height - inset * 2),
                     cornerRadius = CornerRadius(12.5.dp.toPx()),

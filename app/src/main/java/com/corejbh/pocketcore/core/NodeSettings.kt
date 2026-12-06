@@ -28,6 +28,17 @@ enum class BitcoinNetwork(
     }
 }
 
+/** Which of the two colour themes the app draws with. */
+enum class AppTheme(val label: String) {
+    DARK("Dark"),
+    LIGHT("Light");
+
+    companion object {
+        fun fromName(value: String?): AppTheme =
+            entries.firstOrNull { it.name == value } ?: DARK
+    }
+}
+
 /** Everything the user can change, mirrored in memory for the UI. */
 data class NodeSettingsState(
     val network: BitcoinNetwork = BitcoinNetwork.MAINNET,
@@ -106,7 +117,13 @@ data class NodeSettingsState(
      * and recordings that FLAG_SECURE would otherwise make come out black
      * (versionCode 30).
      */
-    val screenPrivacy: Boolean = true
+    val screenPrivacy: Boolean = true,
+    /**
+     * The colour theme. DARK is the default, and the one an install that has
+     * never opened SETTINGS gets: it is what every build before versionCode 36
+     * drew with, so an upgrade does not change what the app looks like.
+     */
+    val theme: AppTheme = AppTheme.DARK
 )
 
 /**
@@ -197,7 +214,8 @@ class NodeSettings(context: Context) {
             electrumEnabled = prefs.getBoolean(KEY_ELECTRUM_ENABLED, false),
             electrumWallets = secrets.read(KEY_ELECTRUM_WALLETS) ?: "",
             esploraEnabled = prefs.getBoolean(KEY_ESPLORA_ENABLED, false),
-            screenPrivacy = prefs.getBoolean(KEY_SCREEN_PRIVACY, true)
+            screenPrivacy = prefs.getBoolean(KEY_SCREEN_PRIVACY, true),
+            theme = AppTheme.fromName(prefs.getString(KEY_THEME, null))
         )
     }
 
@@ -309,6 +327,13 @@ class NodeSettings(context: Context) {
     suspend fun setScreenPrivacy(value: Boolean) = edit { putBoolean(KEY_SCREEN_PRIVACY, value) }
 
     /**
+     * The colour theme. Written like any other preference: the new state is what
+     * [PocketCoreTheme] reads, so the tabs redraw as soon as the write lands and
+     * the choice survives a restart.
+     */
+    suspend fun setTheme(theme: AppTheme) = edit { putString(KEY_THEME, theme.name) }
+
+    /**
      * Stores the Electrum wallet list.
      *
      * A descriptor is not a key, but it is the address set of a wallet, so the
@@ -377,6 +402,9 @@ class NodeSettings(context: Context) {
 
         /** Default true: see [NodeSettingsState.screenPrivacy]. */
         private const val KEY_SCREEN_PRIVACY = "screen_privacy"
+
+        /** Default DARK: see [NodeSettingsState.theme]. */
+        private const val KEY_THEME = "theme"
 
         private const val ALPHABET =
             "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
