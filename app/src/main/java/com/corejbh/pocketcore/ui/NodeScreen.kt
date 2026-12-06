@@ -105,7 +105,8 @@ fun NodeScreen(
             // applies is the gradient button; the inert one keeps the inset
             // surface, so which of the two is live is read before the label.
             // STOP keeps a quiet surface of its own in every state (versionCode
-            // 35), and the theme never fills it white (versionCode 36).
+            // 35), and now paints no face at all rather than the deep blue ramp
+            // 1.5.0 gave it (versionCode 37: back to the 1.4.4 control).
             val canStart = state.status == NodeStatus.STOPPED ||
                 state.status == NodeStatus.ERROR ||
                 state.status == NodeStatus.WAITING
@@ -125,7 +126,6 @@ fun NodeScreen(
                 text = if (state.status == NodeStatus.STOPPING) "STOPPING" else "STOP",
                 onClick = onStop,
                 enabled = canStop,
-                primary = true,
                 tint = if (canStop) PocketColors.Text else PocketColors.Faint,
                 modifier = Modifier.weight(1f)
             )

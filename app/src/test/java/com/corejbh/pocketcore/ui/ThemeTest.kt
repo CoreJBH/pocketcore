@@ -9,12 +9,12 @@ import org.junit.Test
 
 /**
  * The two themes, as colours rather than as pixels: what the app guarantees
- * about either one (versionCode 36).
+ * about either one (versionCode 36, DARK restored and LIGHT turned down in 37).
  *
  * These are the promises a redesign can quietly break - white figures on the
- * card, a dark label on a bright status pill, and a STOP button that is not the
- * brightest thing in the window - so they are checked here instead of being
- * noticed in a screenshot.
+ * card, a dark label on a bright status pill, the exact midnight room 1.4.4 had,
+ * and a daylight backdrop that is bright without being a glare - so they are
+ * checked here instead of being noticed in a screenshot.
  */
 class ThemeTest {
 
@@ -49,10 +49,6 @@ class ThemeTest {
     private fun cardOnBackdrop(palette: PocketPalette): Color =
         over(palette.cardTop, over(palette.cardBottom, palette.backdrop.last()))
 
-    /** The STOP surface as it actually appears. */
-    private fun primaryOnBackdrop(palette: PocketPalette): Color =
-        over(palette.primaryTop, over(palette.primaryBottom, palette.backdrop.last()))
-
     @Test
     fun darkIsTheThemeAnInstallStartsWith() {
         assertEquals(AppTheme.DARK, AppTheme.fromName(null))
@@ -68,6 +64,59 @@ class ThemeTest {
             assertEquals(theme, AppTheme.fromName(theme.name))
         }
         assertNotEquals(AppTheme.DARK, AppTheme.fromName("LIGHT"))
+    }
+
+    /**
+     * DARK is 1.4.4's screen, value for value (versionCode 37).
+     *
+     * The palette is not allowed to drift here: these are the constants the
+     * 1.4.4 build held in `Theme.kt` and `Design.kt`, and the release that
+     * restored them was only worth shipping if they came back unchanged.
+     */
+    @Test
+    fun theDarkThemeIsTheRoomVersion144Had() {
+        val palette = DeepBluePalette
+        // The room: one flat #050912 fill, twice, so the gradient paints it flat.
+        assertEquals(listOf(Color(0xFF050912), Color(0xFF050912)), palette.backdrop)
+        assertEquals(Color(0xFF050912), palette.chrome)
+        // The 1.4.4 aura: cyan from above the top edge, radius 1.15 of the width.
+        assertEquals(Color(0xFF38BDF8).copy(alpha = 0.13f), palette.auraInner)
+        assertEquals(Color(0xFF3B82F6).copy(alpha = 0.05f), palette.auraOuter)
+        assertEquals(-0.08f, palette.auraCenterY, 0.0001f)
+        assertEquals(1.15f, palette.auraRadius, 0.0001f)
+        // The card: a flat #0B1220 on the #1E293B hairline, no translucency.
+        assertEquals(Color(0xFF0B1220), palette.cardTop)
+        assertEquals(Color(0xFF0B1220), palette.cardBottom)
+        assertEquals(Color(0xFF1E293B), palette.cardBorder)
+        assertEquals(Color(0xFF111A2E), palette.elevated)
+        assertEquals(Color(0xFF1E293B), palette.hairline)
+        // The ink and the accent.
+        assertEquals(Color(0xFFF1F5F9), palette.text)
+        assertEquals(Color(0xFF94A3B8), palette.muted)
+        assertEquals(Color(0xFF64748B), palette.faint)
+        assertEquals(Color(0xFF38BDF8), palette.accent)
+        assertEquals(Color(0xFF3B82F6), palette.accentDeep)
+        assertEquals(Color(0xFFF1F5F9), palette.onAccent)
+        assertEquals(Color(0xFF050912), palette.onTone)
+        // The inset surfaces and the one filled ramp.
+        assertEquals(Color(0xFF10304C), palette.tile)
+        assertEquals(Color(0xFF0E1A2E), palette.tileDeep)
+        assertEquals(Color(0xFF0D1728), palette.heroTop)
+        assertEquals(Color(0xFF0B1220), palette.heroBottom)
+        assertEquals(Color(0xFF34D399), palette.running)
+        assertEquals(Color(0xFFFBBF24), palette.warning)
+        assertEquals(Color(0xFFF87171), palette.error)
+        assertEquals(Color(0xFF1D4ED8), palette.gradientStart)
+        assertEquals(Color(0xFF0E7490), palette.gradientEnd)
+    }
+
+    @Test
+    fun theDarkBackdropIsTheFlatNearBlackCanvas() {
+        // 1.4.4 painted one colour, so both stops are the same and the room is
+        // as dark at the bottom as at the top.
+        assertEquals(DeepBluePalette.backdrop.first(), DeepBluePalette.backdrop.last())
+        assertTrue(luminance(DeepBluePalette.backdrop.first()) < 0.01)
+        assertTrue(luminance(DeepBluePalette.chrome) < 0.01)
     }
 
     @Test
@@ -95,27 +144,46 @@ class ThemeTest {
                 "the accent on the card is below 3:1",
                 contrast(palette.accent, card) >= 3.0
             )
+            // Whatever the theme, the card's own outline is a hairline over the
+            // glass - dim enough to outline every tile instead of lighting it.
+            assertTrue(luminance(over(palette.cardBorder, card)) < 0.25)
         }
     }
 
+    /**
+     * LIGHT is daylight, one step down (versionCode 37): the top of its backdrop
+     * is still clearly a bright sky - not the dark room - and no longer the
+     * #00ACE6 cyan that read as glare on a handset.
+     */
     @Test
-    fun theLightThemeNeverFillsStopWhite() {
-        val palette = OceanGlassPalette
-        // A white slab under a thumb reads as "press me", and STOP is not that.
-        assertNotEquals(Color.White, palette.primaryTop)
-        assertNotEquals(Color.White, palette.primaryBottom)
-        assertTrue("the light theme's STOP surface is bright", luminance(primaryOnBackdrop(palette)) < 0.12)
-        assertTrue(
-            "the STOP label is below 7:1",
-            contrast(palette.onPrimary, primaryOnBackdrop(palette)) >= 7.0
-        )
+    fun theLightBackdropIsDaylightWithoutTheGlare() {
+        val backdrop = OceanGlassPalette.backdrop
+        val top = luminance(backdrop.first())
+        assertTrue("the light backdrop's top is not daylight", top > 0.10)
+        assertTrue("the light backdrop's top is still a glare", top < 0.20)
+        // It ran cyan (#00ACE6, luminance ~0.35) before this build.
+        assertTrue("the light backdrop did not come down a step", top < 0.25)
+        // It still darkens as it goes down the window, and it is still blue.
+        assertEquals(3, backdrop.size)
+        assertTrue(luminance(backdrop[0]) > luminance(backdrop[1]))
+        assertTrue(luminance(backdrop[1]) > luminance(backdrop[2]))
+        backdrop.forEach { stop ->
+            assertTrue(stop.blue > stop.red && stop.blue > stop.green)
+        }
+        // The dark room is untouched by any of this.
+        assertTrue(luminance(DeepBluePalette.backdrop.first()) < 0.01)
     }
 
     @Test
-    fun theDarkThemeStopStaysADeepBlueSurface() {
-        val palette = DeepBluePalette
-        assertTrue(luminance(primaryOnBackdrop(palette)) < 0.10)
-        assertTrue(contrast(palette.onPrimary, primaryOnBackdrop(palette)) >= 7.0)
+    fun theLightRoomKeepsItsChipsOnDarkGlass() {
+        val palette = OceanGlassPalette
+        // The card is the same navy glass as before, not a white card: the white
+        // figures on it keep the contrast they were drawn for.
+        assertEquals(Color(0xFF08183E).copy(alpha = 0.68f), palette.cardTop)
+        assertEquals(Color(0xFF08183E).copy(alpha = 0.68f), palette.cardBottom)
+        assertEquals(Color(0xFF7CC8F5).copy(alpha = 0.38f), palette.cardBorder)
+        assertTrue(luminance(cardOnBackdrop(palette)) < 0.06)
+        assertTrue(luminance(palette.text) > 0.85)
     }
 
     @Test
@@ -132,11 +200,5 @@ class ThemeTest {
         // screen sit on navy in both themes.
         assertTrue(luminance(DeepBluePalette.chrome) < 0.02)
         assertTrue(luminance(OceanGlassPalette.chrome) < 0.02)
-    }
-
-    @Test
-    fun theDaylightBackdropIsActuallyBright() {
-        assertTrue(luminance(OceanGlassPalette.backdrop.first()) > 0.25)
-        assertTrue(luminance(DeepBluePalette.backdrop.first()) < 0.02)
     }
 }

@@ -116,11 +116,16 @@ object PocketGradients {
             return Brush.verticalGradient(listOf(palette.cardTop, palette.cardBottom))
         }
 
-    /** The hero card's own surface: a shade lighter at the top than the card. */
+    /**
+     * The hero card's own surface: a shade lighter at the top than the card.
+     *
+     * A linear (corner to corner) ramp, which is the one 1.4.4 drew; DARK's two
+     * ends are that build's `#0D1728` and `Card` (versionCode 37).
+     */
     val hero: Brush
         @Composable get() {
             val palette = LocalPocketPalette.current
-            return Brush.verticalGradient(listOf(palette.heroTop, palette.heroBottom))
+            return Brush.linearGradient(listOf(palette.heroTop, palette.heroBottom))
         }
 
     /** The hairline that carries the accent on a hero card only. */
@@ -134,17 +139,6 @@ object PocketGradients {
                     palette.accentDeep.copy(alpha = 0.28f)
                 )
             )
-        }
-
-    /**
-     * The filled control - STOP. A deep blue ramp in the dark theme and the
-     * card's own glass in the light one: never a white slab, which reads as the
-     * button the hand should go to (versionCode 36).
-     */
-    val primary: Brush
-        @Composable get() {
-            val palette = LocalPocketPalette.current
-            return Brush.verticalGradient(listOf(palette.primaryTop, palette.primaryBottom))
         }
 
     /**
@@ -180,11 +174,11 @@ object PocketGradients {
 /**
  * The app's backdrop: the theme's room, with one soft glow falling over it.
  *
- * The dark theme is deep space with a low deep-sea glow in the lower half of
- * the window; the light theme is an ocean from cyan at the top to cobalt at the
- * bottom (versionCode 36). The glow is a single radial gradient drawn behind
- * everything, not a texture per screen: it is the same light on every tab, so
- * switching tabs does not change what the room looks like.
+ * DARK is 1.4.4's room again - a flat `#050912` canvas with one cyan aura whose
+ * centre sits just above the top edge of the window (versionCode 37) - and LIGHT
+ * is the toned-down ocean (versionCode 37). The glow is a single radial gradient
+ * drawn behind everything, not a texture per screen: it is the same light on
+ * every tab, so switching tabs does not change what the room looks like.
  */
 @Composable
 fun AuraBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
@@ -196,7 +190,7 @@ fun AuraBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.()
             .drawBehind {
                 if (palette.auraInner.alpha <= 0f) return@drawBehind
                 val radius = size.width * palette.auraRadius
-                val center = Offset(size.width * 0.5f, size.height * palette.auraCenter)
+                val center = Offset(size.width * 0.5f, size.width * palette.auraCenterY)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(palette.auraInner, palette.auraOuter, Color.Transparent),

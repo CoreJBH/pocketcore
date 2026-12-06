@@ -333,6 +333,10 @@ fun InfoRow(
  * being asked to press - which is why the light theme does not fill it white
  * (versionCode 36).
  *
+ * versionCode 37 removed that surface again: STOP keeps a transparent face on the
+ * card it sits on, which is how 1.4.4 drew it and what the screen's owner chose
+ * after seeing the filled one.
+ *
  * An unavailable button keeps the inset surface and a faint label either way, so
  * which of a pair applies is a difference in weight, not just in colour.
  */
@@ -344,28 +348,24 @@ fun ActionButton(
     filled: Boolean = false,
     modifier: Modifier = Modifier,
     tint: Color = PocketColors.Text,
-    outlineGlow: Boolean = false,
-    primary: Boolean = false
+    outlineGlow: Boolean = false
 ) {
     val shape = RoundedCornerShape(14.dp)
     val lit = enabled && outlineGlow
     val accent = PocketColors.Accent
     val background = when {
         !enabled -> SolidColor(PocketColors.CardElevated)
-        primary -> PocketGradients.primary
         lit -> PocketGradients.tile
         filled -> PocketGradients.accent
         else -> SolidColor(Color.Transparent)
     }
     val content = when {
         !enabled -> PocketColors.Faint
-        primary -> PocketColors.OnAccent
         filled -> PocketColors.OnAccent
         else -> tint
     }
     val outline = when {
         !enabled -> PocketColors.Hairline
-        primary -> PocketColors.CardBorder
         lit -> accent.copy(alpha = 0.70f)
         filled -> accent.copy(alpha = 0.40f)
         else -> PocketColors.Hairline

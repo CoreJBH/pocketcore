@@ -18,24 +18,34 @@ import com.corejbh.pocketcore.core.NodeController
  *
  * The two themes are a change of light, not of layout. The card is a dark glass
  * surface in both - the figures on it are white in both - so what a theme moves
- * is the room around the card: the backdrop gradient, the glass tint, the
- * hairline that outlines it and the one control that is filled.
+ * is the room around the card: the backdrop gradient, the glass tint and the
+ * hairline that outlines it.
  *
  * A palette is a plain value: the composables read the one in
  * [LocalPocketPalette], so switching themes is a single state change and every
  * tab redraws from it.
+ *
+ * DARK is not a second design: versionCode 37 put back the exact colours the app
+ * had in 1.4.4 (versionCode 35), which is the room the screen's owner asked for
+ * after seeing the 1.5.0 one. LIGHT is that 1.5.0 room with its backdrop turned
+ * down a step, because it was too bright to look at (versionCode 37).
  */
 data class PocketPalette(
     /** How the window's backdrop is painted, top to bottom. */
     val backdrop: List<Color>,
     /**
      * The one soft glow over the backdrop, as a radial gradient: where its
-     * centre sits (share of the window's height), how far it reaches (share of
-     * its width), and its two stops. A transparent [auraInner] means no glow.
+     * centre sits, how far it reaches, and its two stops.
+     *
+     * The centre is given in shares of the window's WIDTH, both across and down
+     * ([auraCenterY] is negative above the top edge), and so is the radius - the
+     * way 1.4.4 placed its one aura. Measured against the width, a glow keeps
+     * its shape on a tall phone and on a short one. A transparent [auraInner]
+     * means no glow.
      */
     val auraInner: Color,
     val auraOuter: Color,
-    val auraCenter: Float,
+    val auraCenterY: Float,
     val auraRadius: Float,
     /**
      * The canvas behind system chrome - the bottom tab bar and the launch
@@ -71,75 +81,76 @@ data class PocketPalette(
     val error: Color,
     /** The fill of a chosen segment and of the progress hairline. */
     val gradientStart: Color,
-    val gradientEnd: Color,
-    /**
-     * The filled control - STOP on the NODE tab. In the dark theme a deep blue
-     * gradient, in the light theme the same glass as the card it sits under:
-     * neither is white, because a white slab under a thumb reads as the thing
-     * to press and STOP is not (versionCode 36).
-     */
-    val primaryTop: Color,
-    val primaryBottom: Color,
-    val onPrimary: Color,
-    val primaryBorder: Color
+    val gradientEnd: Color
 )
 
 /**
- * `D3 · Deep Blue Gradient`: a calm dark navy that sinks into deep water, the
- * card a translucent deep blue glass, and the one glow in the lower half of the
- * window rather than over the figures.
+ * The room 1.4.4 (versionCode 35) had, value for value: midnight navy
+ * `#050912` with one soft cyan aura falling from the top of the window, cards
+ * of `#0B1220` on `#1E293B` hairlines, the cyan-blue accent, and the STOP button
+ * with no fill of its own.
+ *
+ * These are not a new direction - versionCode 37 restored them after the 1.5.0
+ * palettes were compared on a handset and the earlier room won. Every value here
+ * is the constant `Theme.kt` and `Design.kt` held in 1.4.4, so DARK is that
+ * build's screen again, and a future edit to this block is a visible change to
+ * the theme rather than a tidy-up.
  */
 val DeepBluePalette = PocketPalette(
-    backdrop = listOf(Color(0xFF070D19), Color(0xFF0B183A)),
-    auraInner = Color(0xFF2A5A9E).copy(alpha = 0.18f),
-    auraOuter = Color(0xFF143A6E).copy(alpha = 0.08f),
-    auraCenter = 0.78f,
-    auraRadius = 1.05f,
-    chrome = Color(0xFF070D19),
-    cardTop = Color(0xFF122244).copy(alpha = 0.84f),
-    cardBottom = Color(0xFF0C1A38).copy(alpha = 0.88f),
-    cardBorder = Color(0xFF4A94EB).copy(alpha = 0.33f),
-    elevated = Color(0xFF14294C),
-    hairline = Color(0xFF24406B),
+    // Flat `#050912`, twice: 1.4.4 painted one Background colour behind the
+    // aura, not a gradient.
+    backdrop = listOf(Color(0xFF050912), Color(0xFF050912)),
+    // The 1.4.4 aura: a cyan glow centred above the top edge, radius 1.15 of the
+    // window's width.
+    auraInner = Color(0xFF38BDF8).copy(alpha = 0.13f),
+    auraOuter = Color(0xFF3B82F6).copy(alpha = 0.05f),
+    auraCenterY = -0.08f,
+    auraRadius = 1.15f,
+    chrome = Color(0xFF050912),
+    // A card is the 1.4.4 `Card` fill, flat, outlined on the 1.4.4 hairline.
+    cardTop = Color(0xFF0B1220),
+    cardBottom = Color(0xFF0B1220),
+    cardBorder = Color(0xFF1E293B),
+    elevated = Color(0xFF111A2E),
+    hairline = Color(0xFF1E293B),
     text = Color(0xFFF1F5F9),
     muted = Color(0xFF94A3B8),
     faint = Color(0xFF64748B),
     accent = Color(0xFF38BDF8),
     accentDeep = Color(0xFF3B82F6),
     onAccent = Color(0xFFF1F5F9),
+    // 1.4.4 printed the label on a bright status pill in `Background`.
     onTone = Color(0xFF050912),
-    tile = Color(0xFF123A63),
-    tileDeep = Color(0xFF0C2444),
-    heroTop = Color(0xFF163659).copy(alpha = 0.92f),
-    heroBottom = Color(0xFF0C1C3C).copy(alpha = 0.94f),
+    tile = Color(0xFF10304C),
+    tileDeep = Color(0xFF0E1A2E),
+    heroTop = Color(0xFF0D1728),
+    heroBottom = Color(0xFF0B1220),
     running = Color(0xFF34D399),
     warning = Color(0xFFFBBF24),
     error = Color(0xFFF87171),
     gradientStart = Color(0xFF1D4ED8),
-    gradientEnd = Color(0xFF0E7490),
-    primaryTop = Color(0xFF14305F),
-    primaryBottom = Color(0xFF0C1E44),
-    onPrimary = Color(0xFFF1F5F9),
-    primaryBorder = Color(0xFF38BDF8).copy(alpha = 0.38f)
+    gradientEnd = Color(0xFF0E7490)
 )
 
 /**
- * `Ocean Bright Glass` (the second direction that was shown): the daylight
- * side of the same app. The room is a
- * cyan-to-cobalt ocean, and the cards on it are the same dark navy glass as in
- * the dark theme - not white cards - so the white figures keep the contrast they
- * were drawn for and the tab bar stays navy.
+ * `Ocean Bright Glass` (the second direction that was shown), turned down a
+ * step: the daylight side of the same app. The room is a deep ocean from
+ * `#0C74AD` to `#0C327E` - the cyan-to-cobalt it shipped with in 1.5.0 was too
+ * bright to look at, so both ends keep their hue and lose about a quarter of
+ * their brightness (versionCode 37) - and the cards on it are the same dark navy
+ * glass as in the dark theme, not white cards, so the white figures keep the
+ * contrast they were drawn for and the tab bar stays navy.
  */
 val OceanGlassPalette = PocketPalette(
-    backdrop = listOf(Color(0xFF00ACE6), Color(0xFF0076DE), Color(0xFF0C38D0)),
-    auraInner = Color(0xFFE6F9FF).copy(alpha = 0.10f),
-    auraOuter = Color(0xFFBFF0FF).copy(alpha = 0.04f),
-    auraCenter = 0.06f,
+    backdrop = listOf(Color(0xFF0C74AD), Color(0xFF0B559C), Color(0xFF0C327E)),
+    auraInner = Color(0xFFE6F9FF).copy(alpha = 0.08f),
+    auraOuter = Color(0xFFBFF0FF).copy(alpha = 0.03f),
+    auraCenterY = 0.13f,
     auraRadius = 1.10f,
     chrome = Color(0xFF050F2A),
-    cardTop = Color(0xFF0A1D48).copy(alpha = 0.68f),
-    cardBottom = Color(0xFF08183E).copy(alpha = 0.64f),
-    cardBorder = Color(0xFF8CE0FF).copy(alpha = 0.45f),
+    cardTop = Color(0xFF08183E).copy(alpha = 0.68f),
+    cardBottom = Color(0xFF08183E).copy(alpha = 0.68f),
+    cardBorder = Color(0xFF7CC8F5).copy(alpha = 0.38f),
     elevated = Color(0xFF0C2452),
     hairline = Color(0xFF2E5F9E),
     text = Color(0xFFF7FBFF),
@@ -157,11 +168,7 @@ val OceanGlassPalette = PocketPalette(
     warning = Color(0xFFFBBF24),
     error = Color(0xFFF87171),
     gradientStart = Color(0xFF1B84E0),
-    gradientEnd = Color(0xFF1552D8),
-    primaryTop = Color(0xFF0A1D48).copy(alpha = 0.68f),
-    primaryBottom = Color(0xFF08183E).copy(alpha = 0.64f),
-    onPrimary = Color(0xFFF7FBFF),
-    primaryBorder = Color(0xFF8CE0FF).copy(alpha = 0.45f)
+    gradientEnd = Color(0xFF1552D8)
 )
 
 /** The palette the app draws with right now. */

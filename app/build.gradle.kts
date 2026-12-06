@@ -582,8 +582,19 @@ android {
         // live pulse card, its wave and its motion are untouched. versionName
         // moves to 1.5.0; the daemon, the package, the data directory and the
         // signing are unchanged.
-        versionCode = 36
-        versionName = "1.5.0"
+        // versionCode 37: the 1.4.4 room back, the ocean turned down. DARK is
+        // 1.4.4's palette again, value for value - a flat `#050912` canvas, the
+        // cyan aura from the top of the window, `#0B1220` cards on `#1E293B`
+        // hairlines, and STOP with no face of its own - because the screen's owner
+        // compared the two builds and chose the earlier room. LIGHT keeps its
+        // dark navy glass cards but its backdrop steps down from
+        // `#00ACE6 - #0076DE - #0C38D0` to `#0C74AD - #0B559C - #0C327E`: same
+        // ocean, about a quarter less brightness. The APPEARANCE switch, every
+        // layout, the live pulse card and its wave are unchanged. versionName
+        // moves to 1.5.1; the daemon, the package, the data directory and the
+        // signing are unchanged.
+        versionCode = 37
+        versionName = "1.5.1"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary(). It is the value pinned above, which the
