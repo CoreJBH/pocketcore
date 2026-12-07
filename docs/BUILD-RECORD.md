@@ -2,6 +2,133 @@
 
 Recorded on 2026-11-21 while producing `pocketcore-1.0.0-debug.apk` (versionCode 9).
 
+## versionCode 38 - every peer's country, IPv6 included, and Tor named as Tor
+
+Built on 2026-12-07 (Asia/Seoul) from `main` at `0da1777`, one commit on top of
+the README note `fa74288` that followed the 1.5.1 release. The screen's owner
+ran 1.5.1 on a handset, saw an IPv6 peer listed as
+`[2a00:1f:6e80:da01:f410:9d1:96da:6995]:8333` with `-- - Unknown` under it, and
+said `다 뜨게해놔 양파놈들은 tor로 뜨게하고` - show them all, and let the onion
+crowd come up as Tor. Both now do: the peer list has a second offline country
+table for IPv6, and a `.onion` peer is labelled `TOR - Tor` with a TOR badge
+where the flag sits. Nothing else on the screen moved.
+
+The diff `fa74288..0da1777` touches 14 files, 911 insertions and 80 deletions:
+`core/Ipv6CountryIndex.kt` (+226, new: the PCG6 container, the IPv6 text
+parser and the unsigned binary search), `core/GeoIp.kt` (+66/-26, both tables
+loaded lazily, address dispatch, `::ffff:` routed to IPv4), `core/NodeModels.kt`
+(+35/-2, `PeerNetwork`, `countryLabel` and `countryName`), `ui/Flags.kt` (+50/-18,
+`PeerFlag` now takes the network and draws a TOR or I2P badge),
+`ui/NodeScreen.kt` (two label expressions and one call, +3/-3),
+`app/build.gradle.kts` (+16/-2, the version pair and its record comment),
+`README.md` (+21/-16, badge,
+download names, size and hash, the peer bullet, the source layout and the
+attribution file), the two GeoIP assets and their notice (`ipv6_country.bin`
+new, 1,674,888 bytes; `ip-country_NOTICE.txt` replaces
+`ipv4_country_NOTICE.txt`), `tools/build-geoip-ipv6-asset.py` (+151, new), and
+three test files (+326: `core/Ipv6CountryIndexTest.kt`, `core/PeerNetworkTest.kt`
+and one more test in `ui/PeerFlagsTest.kt`). No other file under `core/` or `ui/`
+changed, so the RPC and P2P ports, the two loopback servers, the thermal guard,
+the sync profiles, the AssumeUTXO handling, the pulse card and its wave, the two
+themes and STOP are the same code as versionCode 37.
+
+| Item | Value |
+| --- | --- |
+| Package | `com.corejbh.pocketcore` |
+| Version | 1.5.2 (versionCode 38) |
+| Release | <https://github.com/CoreJBH/pocketcore/releases/tag/v1.5.2>, published 2026-12-07 (Asia/Seoul) from `main` at `0da1777` |
+| Release APK | `pocketcore-v1.5.2-vc38.apk`, 8,983,858 bytes, SHA-256 `f149b2637523819a6a66bf335c9b32511a164845767ff6dac5672556b8a4abec`; read back out of the published asset: `aapt2 dump badging` reports `com.corejbh.pocketcore`, versionCode 38, versionName 1.5.2, minSdk 26, targetSdk 36, `zipalign -c 4` passes, and the signer is the release certificate below |
+| Bundle | `pocketcore-v1.5.2-vc38.aab`, 10,886,863 bytes, SHA-256 `ae7f2141b7f5a74cf80b696ff20faa1fb4be534e7adc7d002f20c8b0f19016ff`, signed with the same certificate (`keytool -printcert -jarfile`); attached to the release, not uploaded to Play - `alpha` keeps the versionCode 22 bundle in its private test |
+| Signing | `keystore/pocketcore-release.jks`, alias `pocketcore`; certificate SHA-256 `92:86:76:E8:A8:CA:DE:19:D9:F9:C7:68:4A:4E:32:44:C4:45:D3:4B:0A:9D:29:9E:AB:07:42:C4:F6:13:E3:9A` (unchanged; identical to the `v1.5.1`, `v1.5.0` and `v1.4.4` APKs, read back out of the published file's v2 signing block) |
+| Daemon in the APK | `lib/arm64-v8a/libbitcoind.so`, 10,729,904 bytes, SHA-256 `6becfe26657d216dc84161f9f9c0e4beb6f76634ed6f74d1a8330719a8c74f02` (unchanged; the file inside the APK is byte-for-byte the one in `app/src/main/jniLibs/arm64-v8a/`, equal to the value pinned in `app/build.gradle.kts`) |
+| IPv6 country table | `assets/ipv6_country.bin`, 1,674,888 bytes (324,927 deflated inside the APK), SHA-256 `faacd21f4d60eef2cc3b36179eb5609ff308cd3a853ff8a4f7ecab315b890ec6`; 344,404 records, 250 countries, built from DB-IP IP to Country Lite 2026-12 (`dbip-country-lite-2026-12.csv.gz`, SHA-256 `903c1c7f052b5a42683c5b81190b4017a1f6356de6950fe7ef6218960684792d`) |
+| Toolchain | AGP 8.11.1, Gradle 8.13, build-tools 36.0.0, `platforms;android-36`, JDK 17, Kotlin 2.0.21 |
+| Lint | 0 errors, 18 warnings, 3 hints in `lintDebug` (`abortOnError = true`); `lintVitalRelease` 0 errors. None of the warnings is in a file this build changed |
+| Unit tests | 648 tests, 0 failures, 0 errors, 0 skipped - the 636 of versionCode 37 plus 12: six in `core/Ipv6CountryIndexTest.kt`, five in `core/PeerNetworkTest.kt` and one more in `ui/PeerFlagsTest.kt` (the live-node suites that need `POCKETCORE_LIVE_BITCOIND` did not run in this container) |
+| Build memory | `assembleRelease` lost its Gradle daemon at `lintVitalAnalyzeRelease` with the settings that built 1.5.1 (`-Xmx896m`, native mmap failure against the container's 2 GiB data segment). `lintVitalRelease` was then run on its own, passing, with `-Xmx640m -XX:MaxMetaspaceSize=320m -Xss512k`, and `assembleRelease` and `bundleRelease` ran as separate invocations with the same settings and `--no-daemon --no-parallel --max-workers=1 -Dorg.gradle.workers.max=1` |
+
+### What changed
+
+- **IPv6 has a country table.** `Ipv6CountryIndex` reads `PCG6`: magic, a
+  uint16 country count, the two-byte codes, then one record per range of /64
+  blocks (a varint delta of the block start plus a country byte, index 0 for
+  unknown). The whole 64-bit block space is one contiguous partition, so the
+  record whose start is the greatest not above the address is always the one
+  that covers it, and the search compares blocks unsigned because anything from
+  `8000::` up has the sign bit set as a Long. This is the /64 boundary on
+  purpose: a country belongs to the allocation, not the host, and the 2026-12
+  DB-IP database has only about 1,000 ranges narrower than a /64. The source
+  has 344,474 IPv6 ranges; at /64 with adjacent same-country blocks merged and
+  `ZZ` (the source's "not a country" marker) dropped there are 344,404 records,
+  1,674,888 bytes of asset and 324,927 bytes inside the APK.
+- **The IPv6 text forms Bitcoin Core prints all parse.** `::` at the front,
+  middle or end, upper or lower case, a zone id (`fe80::1%wlan0`, stripped) and
+  an embedded IPv4 tail (`::ffff:1.2.3.4`). An `::ffff:` address is answered
+  from the IPv4 table rather than the IPv6 one, since that is what it names. A
+  malformed literal (nine groups, two `::`, a five-digit group, `1:2:3:4:5:6:7::8`)
+  answers nothing instead of guessing.
+- **`GeoIp` keeps both tables and picks by address shape.** A colon means IPv6,
+  anything else goes to the IPv4 table as before. Both assets are read once, on
+  the IO dispatcher, and each one that fails to parse falls back to an empty
+  table instead of taking the other down with it.
+- **A `.onion` peer is Tor.** `PeerInfo` gains `PeerNetwork` (CLEARNET, TOR,
+  I2P), read from the host name. A Tor peer shows `TOR - Tor`, an I2P peer
+  `I2P - I2P`, and `PeerFlag` draws a 20x14 dp badge with the network's name in
+  sky on the flag navy where the flag would be - the same size and corner radius
+  as the flag, so the row's layout is unchanged. An ordinary address keeps its
+  flag and `US - United States` exactly as before; a peer with no answer still
+  shows `-- - Unknown`.
+- **The notice covers both tables.** `assets/ip-country_NOTICE.txt` documents
+  the two assets, the DB-IP attribution (CC BY 4.0), both generator scripts and
+  the offline promise, replacing `ipv4_country_NOTICE.txt`.
+- **Everything else is 1.5.1.** No other source file changed.
+
+### How it was checked
+
+- `:app:testDebugUnitTest` - 648 tests, 0 failures, 0 errors, 0 skipped. The new
+  suites: `Ipv6CountryIndexTest` parses the full literal the phone reported, the
+  same in upper case, `::1`, `::`, `2001:db8::`, `2001:db8::1`, a middle-gap
+  form, a zone id, `::ffff:47.158.166.202` (mapped, and `mappedIpv4`
+  `0x2f9ea6ca`) and `::47.158.166.202` (not mapped); refuses 13 malformed
+  literals; parses a hand-built PCG6 table and refuses truncated, oversized,
+  wrapping and record-less ones; and reads the asset this build ships, checking
+  `2a00:1f:6e80:da01:f410:9d1:96da:6995` -> `DE` (the address that was unknown),
+  `2a00:1f00::1` -> `NL`, `2a00:400::1` -> `NL`, `2400:2411::1` -> `JP`,
+  `2001:4860:4860::8888` -> `CA`, `fec0::1` -> `CH` (above `8000::`, so the
+  unsigned search is exercised) and null for `::1`, `fe80::1` and `fd00::1`.
+  `PeerNetworkTest` covers `.onion` in both cases, `.b32.i2p`, an ordinary IPv4
+  and bracketed IPv6 peer, and a host merely ending in `onion.example`.
+  `PeerFlagsTest` now also reads the codes out of `ipv6_country.bin` and fails if
+  any of the 250 has no flag drawing.
+- `:app:lintDebug` - 0 errors, 18 warnings, 3 hints; none in a file this build
+  changed (the `ModifierParameter` warning is `ui/Components.kt`, where it was).
+  `:app:lintVitalRelease` - 0 errors.
+- The asset was read back out of both the APK and the AAB:
+  `assets/ipv6_country.bin` 1,674,888 bytes, SHA-256 `faacd21f...b890ec6`,
+  deflated to 324,927 bytes in the APK, `assets/ipv4_country.bin` unchanged at
+  `1f11a2d6...73f735` and `lib/arm64-v8a/libbitcoind.so` still
+  `6becfe26...8a8c74f02`.
+- `:app:assembleRelease` and `:app:bundleRelease` signed with
+  `keystore/pocketcore-release.jks`; `apksigner verify --print-certs` reports the
+  release certificate as the APK's only signer, the AAB carries the same
+  certificate under `keytool -printcert -jarfile`, `zipalign -c 4` passes, and
+  `aapt2 dump badging` reads back `com.corejbh.pocketcore`, versionCode 38,
+  versionName 1.5.2.
+- `python3 verify-english.py` - no non-English character in the app source; the
+  only hits are the Korean translation in `PRIVACY.md`, which was there before
+  this build.
+- The published assets were downloaded again from the release and re-read:
+  `pocketcore-v1.5.2-vc38.apk` and the AAB match the hashes above,
+  `SHA256SUMS.txt` verifies both (`sha256sum -c`), `aapt2 dump badging` gives
+  `com.corejbh.pocketcore`, versionCode 38, versionName 1.5.2, `zipalign -c 4`
+  passes, `apksigner verify --print-certs` gives the certificate above, and the
+  daemon inside the downloaded APK still hashes to `6becfe26...a8c74f02`.
+- Not checked here: the peer list on a handset. The container builds and signs
+  the APK but cannot run it, so "the IPv6 peer shows a country" and "the onion
+  peer shows TOR" are established by the parser tests, the table read against
+  the shipped asset and the row's code path, not by a photograph of the screen.
+
+
 ## versionCode 37 — the 1.4.4 dark room back, the ocean turned down
 
 Built on 2026-12-06 (Asia/Seoul) from `main` at `4c952eb`, one commit on top of
