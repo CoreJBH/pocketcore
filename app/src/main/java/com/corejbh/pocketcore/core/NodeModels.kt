@@ -102,6 +102,14 @@ data class NetTotals(
     }
 }
 
+/**
+ * How a peer's address is reached.
+ *
+ * Bitcoin Core names a Tor peer by its .onion address and an I2P peer by its
+ * .b32.i2p one; everything else is an ordinary address the node dials itself.
+ */
+enum class PeerNetwork { CLEARNET, TOR, I2P }
+
 /** One connected peer from getpeerinfo. */
 data class PeerInfo(
     val nodeId: Int,
@@ -123,9 +131,34 @@ data class PeerInfo(
         else -> address.substringBeforeLast(':', address)
     }
 
-    val country: String? get() = GeoIp.countryOf(address)
+    /**
+     * The network this address belongs to. Read from the name, because a Tor or
+     * I2P peer has no address the country tables could look up.
+     */
+    val network: PeerNetwork get() = when {
+        host.endsWith(".onion", ignoreCase = true) -> PeerNetwork.TOR
+        host.endsWith(".i2p", ignoreCase = true) -> PeerNetwork.I2P
+        else -> PeerNetwork.CLEARNET
+    }
+
+    val country: String? get() =
+        if (network == PeerNetwork.CLEARNET) GeoIp.countryOf(address) else null
+
     val flag: String get() = Countries.flag(country)
-    val countryName: String get() = Countries.name(country)
+
+    /** "US", "TOR" or "I2P" - the code in front of the dot on the peer row. */
+    val countryLabel: String get() = when (network) {
+        PeerNetwork.TOR -> "TOR"
+        PeerNetwork.I2P -> "I2P"
+        PeerNetwork.CLEARNET -> country ?: "--"
+    }
+
+    /** "United States", "Tor" or "I2P" - what follows that dot. */
+    val countryName: String get() = when (network) {
+        PeerNetwork.TOR -> "Tor"
+        PeerNetwork.I2P -> "I2P"
+        PeerNetwork.CLEARNET -> Countries.name(country)
+    }
 
     companion object {
         fun list(array: JSONArray): List<PeerInfo> = buildList {

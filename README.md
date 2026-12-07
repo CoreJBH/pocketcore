@@ -3,7 +3,7 @@
 **A real Bitcoin Core full node in your pocket. Every block checked by SHA-256d and libsecp256k1 on your own phone — no wallet, no accounts, no servers, no fake node.**
 
 <p>
-  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.5.1" src="https://img.shields.io/badge/Android-APK%201.5.1-3ddc84?style=flat-square"></a>
+  <a href="https://github.com/CoreJBH/pocketcore/releases/latest"><img alt="Android APK 1.5.2" src="https://img.shields.io/badge/Android-APK%201.5.2-3ddc84?style=flat-square"></a>
   <img alt="Bitcoin Core 32.1" src="https://img.shields.io/badge/Bitcoin%20Core-32.1-f7931a?style=flat-square">
   <img alt="libsecp256k1" src="https://img.shields.io/badge/signatures-libsecp256k1-38bdf8?style=flat-square">
   <img alt="BIP324 v2 transport" src="https://img.shields.io/badge/P2P-BIP324%20v2-38bdf8?style=flat-square">
@@ -21,7 +21,7 @@ execution and every ECDSA/Schnorr signature check run inside the unmodified
 Bitcoin Core source, built for `aarch64-linux-android`, on the device in your
 hand.
 
-**Download.** Grab `pocketcore-v1.5.1-vc37.apk` from
+**Download.** Grab `pocketcore-v1.5.2-vc38.apk` from
 [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and install it
 (allow "install unknown apps" for the app you open it with). It is the
 release-signed build, `com.corejbh.pocketcore` - the same app ID and the same
@@ -209,12 +209,15 @@ pulse card's wave are the same code under either theme.
   such lines a second. Each peer row carries its own up/down rates and a dot
   that lights while that peer is moving data. Sampling is one second while the
   tab is on screen and in front, and slower otherwise.
-- **Peers with offline country flags.** Every connected peer is listed - all of
-  them, not a first handful - each with its country's flag drawn on a canvas in
-  the app's three blues (and a two-letter badge for a country the table cannot
-  draw), `ip:port`, subversion, advertised services, ping and connection age, and
-  one tap to disconnect or ban it for 24 hours. The country table is bundled
-  inside the APK, so no address is ever sent to a GeoIP service.
+- **Peers with offline country flags, IPv6 included.** Every connected peer is
+  listed - all of them, not a first handful - each with its country's flag drawn
+  on a canvas in the app's three blues (and a two-letter badge for a country the
+  table cannot draw), `ip:port`, subversion, advertised services, ping and
+  connection age, and one tap to disconnect or ban it for 24 hours. IPv4 and
+  IPv6 addresses both resolve, the IPv6 table at the /64 boundary, and a Tor peer
+  (`.onion`) shows `TOR - Tor` with a TOR badge instead of an unknown country;
+  an I2P peer shows `I2P - I2P`. Both tables are bundled inside the APK, so no
+  address is ever sent to a GeoIP service.
 - **Chain explorer.** Look up any block by height or hash (`getblockhash`,
   `getblockheader`, `getblock 2`) with size, weight, merkle root, nonce and its
   transaction list; pruned blocks still show their verified header. Look up a
@@ -392,12 +395,14 @@ app/src/main/java/com/corejbh/pocketcore/
     Descriptors.kt             watch-only descriptor validation
     DescriptorScanController.kt  scantxoutset scan, progress, abort
     AddressCodec.kt            scriptPubKey hex -> base58 / bech32 / bech32m
-    GeoIp.kt, IpCountryIndex.kt  offline peer country table
+    GeoIp.kt, IpCountryIndex.kt  offline peer country tables (IPv4; IPv6 below)
+    Ipv6CountryIndex.kt          offline IPv6 -> country /64 table and parser
   ui/                          Compose screens: Node, Sync, Explore, Settings
   ui/SplashScreen.kt           midnight-navy launch overlay
   ui/Flags.kt                   the peer list's country flags, drawn on a canvas
 app/src/main/jniLibs/arm64-v8a/libbitcoind.so   the real Bitcoin Core daemon
 app/src/main/assets/ipv4_country.bin            offline IPv4 -> country ranges
+app/src/main/assets/ipv6_country.bin            offline IPv6 -> country /64 blocks
 tools/                         icon, screenshot, GeoIP asset and RPC verification scripts
 verify-english.py              fails if any non-English text enters the repo
 ```
@@ -417,7 +422,7 @@ verify-english.py              fails if any non-English text enters the repo
 
 ## Install
 
-1. Download `pocketcore-v1.5.1-vc37.apk` from
+1. Download `pocketcore-v1.5.2-vc38.apk` from
    [Releases](https://github.com/CoreJBH/pocketcore/releases/latest) and copy it
    to the phone, or build it yourself with `./gradlew :app:assembleRelease`
    (which needs `keystore/keystore.properties`, see below).
@@ -445,16 +450,16 @@ cannot change what runs. GitHub only lets a token with the `workflows` scope
 add a file under `.github/workflows/`, so the repository keeps it in `docs/ci/`
 and the owner installs it there once.
 
-The current release APK is `pocketcore-v1.5.1-vc37.apk`, 8,656,363 bytes
+The current release APK is `pocketcore-v1.5.2-vc38.apk`, 8,983,858 bytes
 with SHA-256
-`4f1df69ca0a6a610ed85f0dd042149d03e62f3bff31359ca9f4fea2e0039568b`; the full
+`f149b2637523819a6a66bf335c9b32511a164845767ff6dac5672556b8a4abec`; the full
 build record, including the bundled daemon's own hash, is in
 [docs/BUILD-RECORD.md](docs/BUILD-RECORD.md) and can be reproduced from the
 source with `./gradlew :app:assembleRelease`. The published file is read back
 after upload - `aapt2 dump badging`, `apksigner verify` and `zipalign -c` - so
 the size, the hash and the signer here are the ones the file has, not the ones a
 release note claimed. The Play `alpha` track still runs versionCode 22 in its
-14-day private test, so this GitHub APK is thirteen versionCodes ahead of what Play
+14-day private test, so this GitHub APK is sixteen versionCodes ahead of what Play
 serves; both are signed with the same key, and the Play build catches up when
 the next bundle is uploaded.
 
@@ -694,7 +699,7 @@ Only bionic base libraries are needed: `libm.so`, `libdl.so`, `libc.so`.
 # A release build needs the keystore (see "One signature for every release")
 ./gradlew :app:assembleRelease        # -> app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:bundleRelease          # -> app/build/outputs/bundle/release/app-release.aab
-./gradlew :app:testDebugUnitTest      # 618 tests: parsers, formatting, the water, the guard, the profiles and the two local servers
+./gradlew :app:testDebugUnitTest      # 648 tests: parsers, formatting, the water, the guard, the profiles, the two tables and the two local servers
 ./gradlew :app:lintDebug :app:lintRelease
 python3 verify-english.py             # fails if any non-English text sneaks in
 ```
@@ -787,7 +792,7 @@ its own binary.
   cursor, an output's confirmed and mempool spend, and a broadcast posted to
   `POST /tx`. Setting
   `POCKETCORE_LIVE_BITCOIND=/path/to/bitcoind` makes
-  `./gradlew :app:testDebugUnitTest` run them beside the 618, and they are skipped
+  `./gradlew :app:testDebugUnitTest` run them beside the 648, and they are skipped
   without that variable. A wallet app reaching `127.0.0.1:50001` or
   `127.0.0.1:3000` on the phone is what a device install still has to show.
 
@@ -802,5 +807,5 @@ its own binary.
 Third-party components: [Bitcoin Core](https://github.com/bitcoin/bitcoin) (MIT,
 including `libsecp256k1`), Boost headers (Boost Software License),
 [DB-IP](https://db-ip.com) IP-to-Country Lite (CC BY 4.0, attribution in
-`app/src/main/assets/ipv4_country_NOTICE.txt`), AndroidX and Jetpack Compose
+`app/src/main/assets/ip-country_NOTICE.txt`), AndroidX and Jetpack Compose
 (Apache-2.0).

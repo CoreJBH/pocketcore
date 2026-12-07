@@ -278,7 +278,7 @@ private fun PeerRow(
         ) {
             // The flag sits on the address line, not between the two: two lines
             // of text this short would centre it on the gap between them.
-            PeerFlag(peer.country, Modifier.padding(top = 1.dp))
+            PeerFlag(peer.network, peer.country, Modifier.padding(top = 1.dp))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -292,7 +292,7 @@ private fun PeerRow(
                 SpacerH(1)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "${peer.country ?: "--"} \u00b7 ${peer.countryName}",
+                        text = "${peer.countryLabel} \u00b7 ${peer.countryName}",
                         color = PocketColors.Accent.copy(alpha = 0.85f),
                         fontSize = 9.sp,
                         fontFamily = Mono,
@@ -346,7 +346,7 @@ private fun PeerRow(
         }
         if (expanded) {
             Column(Modifier.padding(start = 23.dp, bottom = 10.dp)) {
-                InfoRow("Country", "${peer.country ?: "--"} \u00b7 ${peer.countryName}", mono = false)
+                InfoRow("Country", "${peer.countryLabel} \u00b7 ${peer.countryName}", mono = false)
                 InfoRow("Services", peer.services.ifBlank { "-" }, mono = true)
                 InfoRow("Version", if (peer.version > 0) peer.version.toString() else "-")
                 InfoRow("Received", formatBytes(peer.bytesReceived))

@@ -582,6 +582,20 @@ android {
         // live pulse card, its wave and its motion are untouched. versionName
         // moves to 1.5.0; the daemon, the package, the data directory and the
         // signing are unchanged.
+        // versionCode 38: every peer's country, whatever its address looks
+        // like. The peer list answered IPv4 only, so an IPv6 peer - the screen's
+        // owner noticed `[2a00:1f:6e80:da01:f410:9d1:96da:6995]:8333` showing
+        // `-- - Unknown` - and every .onion peer fell through to the same
+        // placeholder. A second offline table, `assets/ipv6_country.bin`, holds
+        // the DB-IP IPv6 database at the /64 boundary (a country is a property
+        // of the allocation, not the host), parsed by Ipv6CountryIndex and
+        // looked up by GeoIp next to the IPv4 one; nothing is sent anywhere.
+        // `::` compressions, an embedded IPv4 tail and a zone id all parse, and
+        // an ::ffff: address is answered from the IPv4 table. A .onion peer is
+        // now labelled `TOR - Tor` with a TOR badge instead of the flag, and an
+        // I2P peer `I2P - I2P`; an ordinary address keeps the flag and country
+        // it had. versionName moves to 1.5.2; the daemon, the package, the data
+        // directory and the signing are unchanged.
         // versionCode 37: the 1.4.4 room back, the ocean turned down. DARK is
         // 1.4.4's palette again, value for value - a flat `#050912` canvas, the
         // cyan aura from the top of the window, `#0B1220` cards on `#1E293B`
@@ -593,8 +607,8 @@ android {
         // layout, the live pulse card and its wave are unchanged. versionName
         // moves to 1.5.1; the daemon, the package, the data directory and the
         // signing are unchanged.
-        versionCode = 37
-        versionName = "1.5.1"
+        versionCode = 38
+        versionName = "1.5.2"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary(). It is the value pinned above, which the

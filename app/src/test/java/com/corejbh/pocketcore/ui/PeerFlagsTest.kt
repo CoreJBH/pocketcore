@@ -38,6 +38,26 @@ class PeerFlagsTest {
         assertTrue("these codes fell back to their letters: $letters", letters.isEmpty())
     }
 
+    /** The codes in `assets/ipv6_country.bin`: "PCG6", a uint16 count, then 2 bytes each. */
+    private fun bundledIpv6Codes(): List<String> {
+        val asset = File("src/main/assets/ipv6_country.bin")
+        assertTrue("the bundled IPv6 country table is missing at ${asset.absolutePath}", asset.isFile)
+        val bytes = asset.readBytes()
+        assertEquals("PCG6", String(bytes, 0, 4, Charsets.US_ASCII))
+        val count = (bytes[4].toInt() and 0xFF) or ((bytes[5].toInt() and 0xFF) shl 8)
+        return (0 until count).map { index ->
+            String(bytes, 6 + index * 2, 2, Charsets.US_ASCII)
+        }
+    }
+
+    @Test
+    fun everyCountryTheIpv6TableCanReportDrawsAFlag() {
+        val codes = bundledIpv6Codes()
+        assertTrue("the IPv6 table only knows ${codes.size} countries", codes.size >= 240)
+        val letters = codes.filter { flagDesign(it) is FlagDesign.Letters }
+        assertTrue("these codes fell back to their letters: $letters", letters.isEmpty())
+    }
+
     @Test
     fun theCodesTheDatasetDoesNotCarryAreCoveredToo() {
         // The five ISO codes the DB-IP table has no address for, plus Kosovo.

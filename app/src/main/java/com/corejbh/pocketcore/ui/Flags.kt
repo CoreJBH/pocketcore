@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.corejbh.pocketcore.core.PeerNetwork
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -525,25 +526,56 @@ internal fun flagDesign(country: String?): FlagDesign {
 
 /** One peer's flag: a drawn rectangle, or the country's two letters. */
 @Composable
-fun PeerFlag(country: String?, modifier: Modifier = Modifier) {
-    when (val design = flagDesign(country)) {
-        FlagDesign.Letters -> FlagLetters(country, modifier)
-        is FlagDesign.Hand -> Canvas(
-            modifier
-                .width(FlagWidth)
-                .height(FlagHeight)
-                .clip(RoundedCornerShape(2.dp))
-        ) {
-            drawFlag(design.style)
+fun PeerFlag(network: PeerNetwork, country: String?, modifier: Modifier = Modifier) {
+    when (network) {
+        // A Tor or I2P peer has no address a country table could answer for,
+        // so it gets its network's name where the flag would sit: the same
+        // 20x14 dp badge the fallback letters use, filled with the field navy.
+        PeerNetwork.TOR -> NetworkBadge("TOR", modifier)
+        PeerNetwork.I2P -> NetworkBadge("I2P", modifier)
+        PeerNetwork.CLEARNET -> when (val design = flagDesign(country)) {
+            FlagDesign.Letters -> FlagLetters(country, modifier)
+            is FlagDesign.Hand -> Canvas(
+                modifier
+                    .width(FlagWidth)
+                    .height(FlagHeight)
+                    .clip(RoundedCornerShape(2.dp))
+            ) {
+                drawFlag(design.style)
+            }
+            is FlagDesign.Table -> Canvas(
+                modifier
+                    .width(FlagWidth)
+                    .height(FlagHeight)
+                    .clip(RoundedCornerShape(2.dp))
+            ) {
+                drawTableFlag(design.spec)
+            }
         }
-        is FlagDesign.Table -> Canvas(
-            modifier
-                .width(FlagWidth)
-                .height(FlagHeight)
-                .clip(RoundedCornerShape(2.dp))
-        ) {
-            drawTableFlag(design.spec)
-        }
+    }
+}
+
+/** The letters of a network's name, in sky on the flag navy. */
+@Composable
+private fun NetworkBadge(label: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .width(FlagWidth)
+            .height(FlagHeight)
+            .clip(RoundedCornerShape(2.dp))
+            .background(FLAG_NAVY),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = FLAG_SKY,
+            fontSize = 6.sp,
+            lineHeight = 6.sp,
+            fontFamily = Mono,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.4).sp,
+            maxLines = 1
+        )
     }
 }
 
