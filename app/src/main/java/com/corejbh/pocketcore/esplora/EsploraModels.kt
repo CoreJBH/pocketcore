@@ -140,10 +140,9 @@ data class EsploraBlockStatus(
  * `gettxout` asks the node's own UTXO set - the same set a balance is built
  * from. The spending transaction is named only when this server can prove which
  * one it is: a spend the mempool holds (the node answers that for a single
- * outpoint), or a confirmed spend of a coin the wallet index watched leave. A
- * phone node runs without `txindex` and keeps no index of every spend on the
- * chain, so for anything else the fields are left null rather than filled with
- * a transaction that merely happens to be nearby.
+ * outpoint), a confirmed spend of a coin the wallet index watched leave, or one
+ * found by reading the blocks since the output was last unspent. The fields are
+ * left null only when the node has pruned the blocks that would have to be read.
  */
 data class EsploraOutputStatus(
     val spent: Boolean,
