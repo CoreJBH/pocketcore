@@ -1,0 +1,5 @@
+versionCode 39 (1.5.3)
+
+- A Lightning wallet connected to this node now learns when a channel was closed, also when it happened while the app was off.
+- A web page open in your browser can no longer slip requests into the Electrum server.
+- The Bitcoin Core daemon is unchanged. Installs over 1.5.2 and keeps the chain.

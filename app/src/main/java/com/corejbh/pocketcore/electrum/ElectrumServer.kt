@@ -297,7 +297,7 @@ class ElectrumServer(
                         break
                     }
                     if (line.isBlank()) continue
-                    handleLine(line)
+                    if (!handleLine(line)) break
                 }
             } catch (error: SocketTimeoutException) {
                 // An idle connection, closed by the read timeout above.
@@ -334,12 +334,22 @@ class ElectrumServer(
             }
         }
 
-        private fun handleLine(line: String) {
+        /**
+         * Answers one line. False when the connection has to end with it.
+         *
+         * A line that is not JSON ends it, because the peer is not an Electrum
+         * client. The one that matters is a web page: a browser lets any page POST
+         * to 127.0.0.1, and its request starts with HTTP lines and goes on with a
+         * body the page chose. Reading on would run that body as Electrum requests,
+         * a broadcast included. The Esplora server refuses the same page by its
+         * `Origin`; there is no such header here, only the first line.
+         */
+        private fun handleLine(line: String): Boolean {
             val request = try {
                 JSONObject(line)
             } catch (error: Exception) {
                 write(errorResponse(JSONObject.NULL, ElectrumError.INVALID_REQUEST, "the request is not JSON"))
-                return
+                return false
             }
             // A JSON-RPC batch would arrive as an array; Electrum clients send
             // one request per line, so an object without a method is the only
@@ -349,6 +359,7 @@ class ElectrumServer(
             } else {
                 write(errorResponse(JSONObject.NULL, ElectrumError.INVALID_REQUEST, "no method in the request"))
             }
+            return true
         }
 
         private fun dispatch(request: JSONObject) {

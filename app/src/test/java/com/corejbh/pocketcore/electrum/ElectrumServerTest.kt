@@ -122,7 +122,7 @@ class ElectrumServerTest {
     }
 
     @Test
-    fun `a line that is not JSON is answered and does not close the connection`() {
+    fun `a line that is not JSON is answered and ends the connection`() {
         val port = freePort()
         server = ElectrumServer(ElectrumProtocol(backend))
         server!!.start(preferredPort = port)
@@ -130,8 +130,30 @@ class ElectrumServerTest {
 
         send("this is not json")
         assertEquals(ElectrumError.INVALID_REQUEST, readLine().getJSONObject("error").getInt("code"))
-        send("""{"id":3,"method":"server.banner","params":[]}""")
-        assertEquals("banner", readLine().getString("result"))
+        assertEquals(-1, client!!.getInputStream().read())
+    }
+
+    /** What a browser sends when any web page posts text to 127.0.0.1. */
+    @Test
+    fun `a request hidden in a web page's POST is never run`() {
+        val port = freePort()
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        server = ElectrumServer(ElectrumProtocol(object : ElectrumBackend by backend {
+            override suspend fun broadcast(hex: String): String {
+                asked.incrementAndGet()
+                return "00".repeat(32)
+            }
+        }))
+        server!!.start(preferredPort = port)
+        connect(port)
+
+        val body = """{"id":1,"method":"blockchain.transaction.broadcast","params":["00"]}"""
+        runCatching {
+            send("POST / HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nContent-Type: text/plain\r\nContent-Length: ${body.length}\r\n\r\n$body")
+        }
+        assertEquals(ElectrumError.INVALID_REQUEST, readLine().getJSONObject("error").getInt("code"))
+        assertEquals(-1, runCatching { client!!.getInputStream().read() }.getOrDefault(-1))
+        assertEquals(0, asked.get())
     }
 
     @Test

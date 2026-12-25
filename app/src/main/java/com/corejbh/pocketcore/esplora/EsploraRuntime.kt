@@ -35,7 +35,8 @@ import org.json.JSONObject
 class EsploraRuntime(
     private val index: ElectrumIndex,
     private val rpcProvider: () -> RpcClient?,
-    private val networkProvider: () -> BitcoinNetwork
+    private val networkProvider: () -> BitcoinNetwork,
+    private val watch: EsploraChainWatch = EsploraChainWatch()
 ) : EsploraBackend {
 
     override val serverVersion: String get() = "PocketCore ${BuildConfig.VERSION_NAME}"
@@ -178,32 +179,68 @@ class EsploraRuntime(
      * hash is added - which is what lets a wallet fetch its own past spends from
      * a node that is pruned rather than indexed.
      */
-    private suspend fun verbose(client: RpcClient, txid: String): JSONObject {
-        blockHint(txid, client)?.let { hash ->
-            runCatching { client.rawTransaction(txid, hash) }.getOrNull()?.let { return it }
-        }
-        return try {
-            client.rawTransaction(txid)
-        } catch (error: RpcException) {
-            throw EsploraFailure.notFound(describeMissing(txid, error, "transaction"))
-        }
-    }
+    private suspend fun verbose(client: RpcClient, txid: String): JSONObject =
+        inItsBlock(client, txid) { client.rawTransaction(txid, it) }
 
-    private suspend fun rawHex(client: RpcClient, txid: String): String {
+    private suspend fun rawHex(client: RpcClient, txid: String): String =
+        inItsBlock(client, txid) { client.rawTransactionHex(txid, it) }
+
+    /**
+     * Reads a transaction with the block it is in named, when this server knows
+     * or can find that block, and from the mempool otherwise.
+     */
+    private suspend fun <T> inItsBlock(client: RpcClient, txid: String, read: suspend (String?) -> T): T {
         blockHint(txid, client)?.let { hash ->
-            runCatching { client.rawTransactionHex(txid, hash) }.getOrNull()?.let { return it }
+            runCatching { read(hash) }.getOrNull()?.let { return it }
         }
-        return try {
-            client.rawTransactionHex(txid)
+        val missing = try {
+            return read(null)
         } catch (error: RpcException) {
-            throw EsploraFailure.notFound(describeMissing(txid, error, "transaction"))
+            error
         }
+        blockFromCoins(txid, client)?.let { hash ->
+            runCatching { read(hash) }.getOrNull()?.let { return it }
+        }
+        throw EsploraFailure.notFound(describeMissing(txid, missing, "transaction"))
     }
 
     private suspend fun blockHint(txid: String, client: RpcClient): String? {
-        val height = index.heightOf(txid) ?: return null
         if (index.isMempoolTxid(txid)) return null
+        val height = index.heightOf(txid) ?: watch.heightOf(txid) ?: return null
         return runCatching { client.blockHash(height) }.getOrNull()
+    }
+
+    /**
+     * The block of a transaction no wallet here has a history entry for, found
+     * through a coin it created.
+     *
+     * The UTXO set names every unspent output of the chain, on a pruned node too,
+     * and says how deep it is. That is how the funding transaction of a channel
+     * the other side opened is found: it pays nothing to this wallet, but its
+     * channel output stays unspent for as long as the channel is open. The height
+     * is remembered, because that way of finding it ends when the coin is spent.
+     */
+    private suspend fun blockFromCoins(txid: String, client: RpcClient): String? {
+        for (vout in 0 until COINS_TO_TRY) {
+            val coin = try {
+                client.txOut(txid, vout, includeMempool = false)
+            } catch (error: RpcException) {
+                return null
+            } ?: continue
+            val height = heightOfCoin(client, coin) ?: return null
+            watch.rememberHeight(txid, height)
+            return runCatching { client.blockHash(height) }.getOrNull()
+        }
+        return null
+    }
+
+    /** `gettxout` gives the depth of a coin below the block it names; null for a mempool coin. */
+    private suspend fun heightOfCoin(client: RpcClient, coin: JSONObject): Long? {
+        val confirmations = coin.optLong("confirmations", 0L)
+        val best = coin.optString("bestblock", "")
+        if (confirmations <= 0L || best.isEmpty()) return null
+        val (tip, _) = runCatching { blockMetaOf(client, best) }.getOrNull() ?: return null
+        return (tip - confirmations + 1).takeIf { it > 0L }
     }
 
     override suspend fun transaction(txid: String): JSONObject {
@@ -306,32 +343,30 @@ class EsploraRuntime(
      * `gettxout` is the node's own answer from the UTXO set, so `spent` is exact
      * for confirmed and for mempool spends alike - the same set a balance is
      * computed from. Naming the spender is the harder half on a node without
-     * `txindex`: there is no index of every spend on the chain here, so the two
-     * places this server can name one are asked in turn.
+     * `txindex`: there is no index of every spend on the chain here, so the
+     * places this server can find one are asked in turn.
      *
      *  - **The mempool**, through `gettxspendingprevout`, which answers for a
      *    single outpoint: the funding output of a channel that a force-close is
      *    spending is answered with that close before its block exists.
      *  - **The wallet index**, which recorded the block that removed the coin
      *    from the watched set, with the transaction and input that did it.
+     *  - **The blocks**, read forward from the last one this output is known to
+     *    have survived ([EsploraSpendScan]). A channel's funding output belongs to
+     *    no watched wallet, so this is where its confirmed close is found.
      *
-     * Anything else is reported as spent with the spender left null. A
-     * transaction id that would only be a guess is worse than none: the client
-     * this route exists for fetches the transaction it is given and reports the
-     * block that confirmed it, so a wrong id is a wrong confirmation.
+     * The client this route exists for (`lightning-transaction-sync`) ignores
+     * `"spent": true` without a transaction, so it would never learn that a
+     * channel closed. Reading that runs out of time is therefore a 503, which that
+     * client retries, and never an answer that looks complete. Only when the node
+     * has pruned the blocks that would have to be read is the spender left null: a
+     * transaction id that would only be a guess is worse than none.
      */
     override suspend fun outputStatus(txid: String, outputIndex: Int): EsploraOutputStatus {
         val client = client()
-        // The transaction has to be one this node can show, both because Esplora
-        // answers 404 for an unknown txid and because the output index can only
-        // be checked against the transaction's own outputs.
-        val tx = verbose(client, txid)
-        val outputCount = tx.optJSONArray("vout")?.length() ?: 0
-        if (outputIndex < 0 || outputIndex >= outputCount) {
-            throw EsploraFailure.badRequest(
-                "Transaction $txid has $outputCount output(s): there is no output $outputIndex to ask about."
-            )
-        }
+        val outpoint = ElectrumOutpoint(txid, outputIndex)
+        // Read before the coin: every block up to this tip is one the coin survived.
+        val tip = tipHeight() ?: throw EsploraFailure.unavailable("The node did not name its tip.")
         val coin = try {
             client.txOut(txid, outputIndex)
         } catch (error: RpcException) {
@@ -340,16 +375,94 @@ class EsploraRuntime(
                     (error.message ?: "unknown error")
             )
         }
-        if (coin != null) return EsploraOutputStatus(spent = false)
+        if (coin != null) {
+            heightOfCoin(client, coin)?.let { height ->
+                watch.rememberHeight(txid, height)
+                watch.seenUnspent(outpoint, maxOf(tip, height))
+            }
+            return EsploraOutputStatus(spent = false)
+        }
+        // No coin means spent, or that there never was such an output. An output
+        // this server saw unspent earlier is known to exist; for any other the
+        // transaction has to be one this node can show, both because Esplora
+        // answers 404 for an unknown txid and because the output index can only
+        // be checked against the transaction's own outputs.
+        val created = if (watch.isWatched(outpoint)) {
+            watch.heightOf(txid)
+        } else {
+            val tx = verbose(client, txid)
+            // A data output is never in the UTXO set, because nothing can spend it.
+            if (isData(outputOf(tx, txid, outputIndex))) return EsploraOutputStatus(spent = false)
+            confirmedHeight(client, tx)?.also { watch.rememberHeight(txid, it) }
+        }
         mempoolSpender(client, txid, outputIndex)?.let { return it }
-        val confirmed = index.spentBy(ElectrumOutpoint(txid, outputIndex))
-            ?: return EsploraOutputStatus(spent = true)
-        return EsploraOutputStatus(
-            spent = true,
-            txid = confirmed.txid,
-            vin = confirmed.vin.toLong(),
-            status = statusAtHeight(client, confirmed.height)
-        )
+        index.spentBy(outpoint)?.let { confirmed ->
+            return EsploraOutputStatus(
+                spent = true,
+                txid = confirmed.txid,
+                vin = confirmed.vin.toLong(),
+                status = statusAtHeight(client, confirmed.height)
+            )
+        }
+        return spentInBlocks(client, outpoint, created, tip)
+    }
+
+    private fun outputOf(tx: JSONObject, txid: String, outputIndex: Int): JSONObject? {
+        val outputs = tx.optJSONArray("vout")
+        val outputCount = outputs?.length() ?: 0
+        if (outputIndex < 0 || outputIndex >= outputCount) {
+            throw EsploraFailure.badRequest(
+                "Transaction $txid has $outputCount output(s): there is no output $outputIndex to ask about."
+            )
+        }
+        return outputs?.optJSONObject(outputIndex)
+    }
+
+    private fun isData(output: JSONObject?): Boolean =
+        output?.optJSONObject("scriptPubKey")?.optString("hex", "")?.startsWith("6a") == true
+
+    private suspend fun confirmedHeight(client: RpcClient, tx: JSONObject): Long? =
+        tx.optString("blockhash", "").takeIf { it.isNotEmpty() }?.let { blockMetaOf(client, it).first }
+
+    private suspend fun spentInBlocks(
+        client: RpcClient,
+        outpoint: ElectrumOutpoint,
+        created: Long?,
+        tip: Long
+    ): EsploraOutputStatus {
+        val from = created ?: watch.nextHeight(outpoint)
+            ?: throw EsploraFailure.unavailable("The spend of this output is not in a block yet. Ask again.")
+        val scan = EsploraSpendScan(watch, client::blockHash, { hash -> blockHexOrNull(client, hash) })
+        val result = try {
+            scan.find(outpoint, from, tip)
+        } catch (error: RpcException) {
+            throw EsploraFailure.unavailable(
+                "The node could not be read while looking for the spend: ${error.message ?: "unknown error"}"
+            )
+        }
+        return when (result) {
+            is EsploraSpendScan.Result.Found -> EsploraOutputStatus(
+                spent = true,
+                txid = result.spend.txid,
+                vin = result.spend.vin.toLong(),
+                status = statusAtHeight(client, result.spend.height)
+            )
+            is EsploraSpendScan.Result.MoreToRead -> throw EsploraFailure.unavailable(
+                "Looking for the transaction that spent this output: block ${result.next} of $tip. Ask again."
+            )
+            EsploraSpendScan.Result.NotInChain -> throw EsploraFailure.unavailable(
+                "The output is spent, but its spend is in no block up to $tip yet. Ask again."
+            )
+            is EsploraSpendScan.Result.Pruned -> EsploraOutputStatus(spent = true)
+        }
+    }
+
+    /** A block's bytes, or null when the node has pruned it. */
+    private suspend fun blockHexOrNull(client: RpcClient, hash: String): String? = try {
+        client.blockHex(hash)
+    } catch (error: RpcException) {
+        val message = error.message.orEmpty()
+        if (message.contains("pruned", true) || message.contains("not available", true)) null else throw error
     }
 
     /**
@@ -545,5 +658,8 @@ class EsploraRuntime(
 
         /** Never answer a rate below one satoshi per virtual byte. */
         private const val MINIMUM_RATE = 1.0
+
+        /** How many of a transaction's outputs are looked up to find its block. */
+        private const val COINS_TO_TRY = 8
     }
 }

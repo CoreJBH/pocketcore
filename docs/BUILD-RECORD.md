@@ -1076,9 +1076,19 @@ and the README are the documentation commit that follows it.
 - **`GET /tx/{txid}/outspend/{index}`** - `{"spent", "txid", "vin", "status"}`.
   `spent` is `gettxout`'s answer from the node's own UTXO set; the spending
   transaction is named when the mempool holds the spend
-  (`gettxspendingprevout`) or when this index watched the coin leave
-  (`ElectrumIndex.spentBy`), and left null otherwise rather than guessed at.
-  `lightning-transaction-sync` watches a channel's funding output this way.
+  (`gettxspendingprevout`), when this index watched the coin leave
+  (`ElectrumIndex.spentBy`), or when it is found in the blocks since the output
+  was last unspent (`EsploraSpendScan`).
+  `lightning-transaction-sync` watches a channel's funding output this way, and
+  that output belongs to no watched wallet: without the last step its confirmed
+  close was `"spent": true` with no transaction, which that client ignores. A
+  search that runs out of time is a 503, which it retries, and goes on from the
+  same block. How far each output has been read is kept sealed in
+  `files/esplora/index-<network>.json`. The spender stays null only when the
+  blocks to read are pruned.
+- **A transaction of no watched wallet** - the funding transaction of a channel
+  the other side opened, for one - is found through `gettxout`: any unspent
+  output of it names its depth, and so its block.
 - **`ListenerSlot`** - the one listener each controller owns, behind a `Mutex`,
   with the whole start/stop decision serialised per controller. Two state
   emissions that both said "listen" used to pass the "nothing is open" check

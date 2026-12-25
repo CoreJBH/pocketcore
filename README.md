@@ -187,7 +187,9 @@ pulse card's wave are the same code under either theme.
   same coins; each listener closes its socket when its switch goes off or the
   node stops. A pruned node says what it cannot answer: a pruned block is
   described by its header, and a transaction whose block was pruned is a 404 with
-  the reason rather than an empty answer.
+  the reason rather than an empty answer. A Lightning wallet needs this node to
+  come online before the blocks since its last visit are pruned: a channel close
+  in a block that is already gone cannot be named.
 - **Live dashboard from RPC.** Block height and header height, sync percentage,
   chain state, peers in/out, mempool transaction count and memory, pruned chain
   size and prune height, uptime, difficulty, subversion, best block hash.
@@ -769,6 +771,8 @@ its own binary.
   is refused - and a request that carries an `Origin` which is not loopback is
   refused as well, so a cross-origin `POST /tx` cannot broadcast even though the
   page could never read the answer. Both refusals are a 403 with the reason.
+  The Electrum port has no headers to go by, so it ends a connection at the first
+  line that is not JSON, which is how every browser request starts.
 - The saved wallet index is a description of the user's coins, so it is not
   left in the clear: `files/electrum/index-<network>.json` is sealed with
   AES-256-GCM under a key in the Android Keystore (its own entry, not the one
