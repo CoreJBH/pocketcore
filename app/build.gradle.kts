@@ -607,8 +607,8 @@ android {
         // layout, the live pulse card and its wave are unchanged. versionName
         // moves to 1.5.1; the daemon, the package, the data directory and the
         // signing are unchanged.
-        versionCode = 38
-        versionName = "1.5.2"
+        versionCode = 39
+        versionName = "1.5.3"
 
         // The hash of the bundled daemon, embedded for the integrity check in
         // BitcoindNode.prepareBinary(). It is the value pinned above, which the
