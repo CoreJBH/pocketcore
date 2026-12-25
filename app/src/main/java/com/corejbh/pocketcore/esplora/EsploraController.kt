@@ -2,12 +2,15 @@ package com.corejbh.pocketcore.esplora
 
 import android.content.Context
 import android.util.Log
+import com.corejbh.pocketcore.core.BitcoinNetwork
 import com.corejbh.pocketcore.core.ListenerSlot
 import com.corejbh.pocketcore.core.NodeController
 import com.corejbh.pocketcore.core.NodeSettingsState
 import com.corejbh.pocketcore.electrum.ElectrumController
+import com.corejbh.pocketcore.electrum.ElectrumIndexStore
 import com.corejbh.pocketcore.electrum.ElectrumPhase
 import com.corejbh.pocketcore.electrum.ElectrumState
+import com.corejbh.pocketcore.electrum.KeystoreIndexSealer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,6 +24,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.File
 
 /** Where the Esplora server stands, as its card draws it. */
 enum class EsploraPhase {
@@ -88,6 +92,9 @@ object EsploraController {
     /** How often the card's counters are refreshed while the server listens. */
     private const val STATUS_INTERVAL_MS = 2_000L
 
+    /** How many of those pass between two saves of [chainWatch]. */
+    private const val SAVE_EVERY_TICKS = 15
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _state = MutableStateFlow(EsploraState())
@@ -95,11 +102,23 @@ object EsploraController {
 
     @Volatile private var attached = false
 
+    /** What the server learned about outputs of no watched wallet; see [EsploraChainWatch]. */
+    private val chainWatch = EsploraChainWatch()
+
+    /**
+     * Where [chainWatch] is kept between runs, sealed like the wallet index: the
+     * outputs a wallet asks about are its channels.
+     */
+    private var watchStore: ElectrumIndexStore? = null
+    private var watchNetwork: BitcoinNetwork? = null
+    private var savedWatchRevision = -1L
+
     /** Answers from the wallet session's index; one instance, so caches are shared. */
     private val runtime = EsploraRuntime(
         index = ElectrumController.sharedIndex(),
         rpcProvider = { NodeController.client() },
-        networkProvider = { NodeController.settings.state.value.network }
+        networkProvider = { NodeController.settings.state.value.network },
+        watch = chainWatch
     )
 
     /** The HTTP listener; [ListenerSlot] decides who opens it and keeps it. */
@@ -124,10 +143,7 @@ object EsploraController {
     fun attach(context: Context) {
         if (attached) return
         attached = true
-        // The Context is not kept: this server writes no files and reads no
-        // preferences of its own. It is taken so that both local servers are
-        // attached the same way, from the one place that starts the app's
-        // controllers.
+        watchStore = ElectrumIndexStore(File(context.applicationContext.filesDir, "esplora"), KeystoreIndexSealer())
         scope.launch { ElectrumController.state.collect { onWalletState(it) } }
         scope.launch {
             val settings = runCatching { NodeController.settings }.getOrNull() ?: return@launch
@@ -252,6 +268,7 @@ object EsploraController {
      * server that silently does not exist.
      */
     private suspend fun startServer(tipHeight: Long) {
+        openChainWatch()
         val open = listener.open {
             val candidate = EsploraServer(EsploraRouter(runtime)) { count ->
                 _state.update { it.copy(clients = count) }
@@ -288,6 +305,25 @@ object EsploraController {
 
     private suspend fun stopServer() {
         listener.close()
+        saveChainWatch()
+    }
+
+    /** Loads what was learned about this network's outputs, once per network. */
+    private fun openChainWatch(): Unit = synchronized(chainWatch) {
+        val network = NodeController.settings.state.value.network
+        if (watchNetwork == network) return
+        saveChainWatch()
+        val saved = watchStore?.load(network)
+        if (saved == null || !chainWatch.importState(saved)) chainWatch.clear()
+        watchNetwork = network
+        savedWatchRevision = chainWatch.revision()
+    }
+
+    private fun saveChainWatch(): Unit = synchronized(chainWatch) {
+        val network = watchNetwork ?: return
+        val revision = chainWatch.revision()
+        if (revision == savedWatchRevision) return
+        if (watchStore?.save(network, chainWatch.exportState()) == true) savedWatchRevision = revision
     }
 
     private fun url(port: Int): String = "http://${EsploraServer.LOOPBACK}:$port"
@@ -300,9 +336,11 @@ object EsploraController {
      * listener twice a second costs nothing.
      */
     private suspend fun statusLoop() {
+        var ticks = 0
         while (scope.isActive) {
             delay(STATUS_INTERVAL_MS)
             val listener = server ?: continue
+            if (++ticks % SAVE_EVERY_TICKS == 0) saveChainWatch()
             val electrum = ElectrumController.state.value
             _state.update {
                 if (it.phase != EsploraPhase.RUNNING && it.phase != EsploraPhase.SCANNING) {
