@@ -771,6 +771,8 @@ its own binary.
   is refused - and a request that carries an `Origin` which is not loopback is
   refused as well, so a cross-origin `POST /tx` cannot broadcast even though the
   page could never read the answer. Both refusals are a 403 with the reason.
+  The Electrum port has no headers to go by, so it ends a connection at the first
+  line that is not JSON, which is how every browser request starts.
 - The saved wallet index is a description of the user's coins, so it is not
   left in the clear: `files/electrum/index-<network>.json` is sealed with
   AES-256-GCM under a key in the Android Keystore (its own entry, not the one
