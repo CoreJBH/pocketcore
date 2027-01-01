@@ -556,6 +556,12 @@ the port this time. Without that evidence the daemon is ended with `SIGTERM`,
 which Core handles as the same clean shutdown and which carries no credential at
 all.
 
+STOP never kills a daemon that is at work. What a start's `debug.log` showed about
+the port is kept for as long as that daemon lives, because the line scrolls out of
+the part that is read during a sync. When the port cannot be proved, or the daemon
+does not answer, it gets `SIGTERM` as well. It then has up to three minutes to
+write its coins: a daemon that is ended before that validates the same blocks again.
+
 `prune=0` means the full chain is kept.
 
 `v2transport` is left at Bitcoin Core 32.1's own default (on), so peers that

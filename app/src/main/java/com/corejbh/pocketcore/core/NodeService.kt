@@ -117,12 +117,13 @@ class NodeService : Service() {
     /**
      * The partial wake lock exists to keep the daemon working (syncing, RPC) while
      * the screen is off. A node that is only waiting for Wi-Fi or a charger has
-     * nothing to run, so the lock is dropped in every state but STARTING and
-     * RUNNING and taken again when the daemon comes back.
+     * nothing to run, so the lock is dropped there and taken again when the daemon
+     * comes back. It is held through STOPPING: the daemon is writing its coins then,
+     * and a phone that falls asleep over it leaves them unwritten.
      */
     private fun syncWakeLock(status: NodeStatus) {
         when (status) {
-            NodeStatus.STARTING, NodeStatus.RUNNING -> acquireWakeLock()
+            NodeStatus.STARTING, NodeStatus.RUNNING, NodeStatus.STOPPING -> acquireWakeLock()
             else -> releaseWakeLock()
         }
     }
