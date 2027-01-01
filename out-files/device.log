@@ -1,0 +1,33 @@
+restarting adbd as root
+Enforcing
+Performing Streamed Install
+Success
+prune=0
+dbcache=256
+[    40s] after tip 0 MB written by core 0 cache=0.3MiB(0txo)
+[   100s] after tip 0 MB written by core 0 cache=0.3MiB(0txo)
+[   161s] after tip 0 MB written by core 0 cache=0.3MiB(0txo)
+[   221s] after tip 0 MB written by core 0 cache=0.3MiB(0txo)
+[   281s] after tip 0 MB written by core 0 cache=0.3MiB(0txo)
+[   342s] after tip 28893 MB written by core 26 cache=6.9MiB(29241txo)
+[   404s] after tip 60142 MB written by core 57 cache=13.2MiB(63546txo)
+[   466s] after tip 92943 MB written by core 119 cache=20.8MiB(110270txo)
+[   532s] after tip 128321 MB written by core 314 cache=51.2MiB(334526txo)
+[   597s] after tip 142658 MB written by core 700 cache=148.0MiB(1011546txo)
+[   664s] after tip 157586 MB written by core 1341 cache=188.7MiB(1327367txo)
+[   733s] after tip 172877 MB written by core 1706 cache=247.3MiB(1681750txo)
+--------- beginning of main
+01-01 10:05:39.717  2576  2610 I PocketCore: The coins up to block 152508 were written in 7499 ms.
+[   754s] after the app was ended at block 177364
+[   765s] RESULT after (177364, 152508, 24856)
+[   765s] after last STOP at tip 152541 log bytes after the bind line 17368 core 3089
+[   775s] after last last block in its log 152701 core gone after 0s clean shutdown: True
+2027-01-01T10:07:47Z prevout.00 thread exit
+2027-01-01T10:07:47Z prevout.01 thread exit
+2027-01-01T10:07:47Z prevout.06 thread exit
+2027-01-01T10:07:47Z prevout.07 thread exit
+2027-01-01T10:07:48Z Shutdown done
+
+['PocketCore', 'Mainnet full node', 'STOPPED', 'BLOCK HEIGHT', 'IDLE', '—', 'No chain data yet', '0.00%', 'waiting', '25.0 °C', 'ELECTRUM :50001', 'ESPLORA :3000']
+
+SUMMARY {'after app ended': (177364, 152508, 24856), 'after last stop': (152701, True)}
