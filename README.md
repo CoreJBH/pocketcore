@@ -562,6 +562,14 @@ the part that is read during a sync. When the port cannot be proved, or the daem
 does not answer, it gets `SIGTERM` as well. It then has up to three minutes to
 write its coins: a daemon that is ended before that validates the same blocks again.
 
+Android can also end the app, and the daemon with it. Core writes its coins about once
+an hour by itself, so during a sync the app has it write them every ten minutes
+(`CoinSaves`), and no more than that much is validated twice. A daemon that was ended
+by a signal while the app lives is started again (`RestartPolicy`), three times in a
+row at most; one that exits by itself has a reason to show, and is not. While an
+AssumeUTXO snapshot is validated in the background, only Core's own schedule applies
+to that part.
+
 `prune=0` means the full chain is kept.
 
 `v2transport` is left at Bitcoin Core 32.1's own default (on), so peers that

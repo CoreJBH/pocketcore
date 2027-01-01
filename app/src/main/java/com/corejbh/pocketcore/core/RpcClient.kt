@@ -1,7 +1,10 @@
 package com.corejbh.pocketcore.core
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -436,11 +439,7 @@ class RpcClient(
             put("desc", descriptor)
             if (isRange) put("range", JSONArray().put(0).put(Descriptors.RANGE_END))
         }
-        return call(
-            "scantxoutset",
-            listOf("start", JSONArray().put(scanObject)),
-            timeoutMs = 60 * 60 * 1000
-        ).asObject()
+        return scanTxOutSet(JSONArray().put(scanObject))
     }
 
     /** Progress and best-block information of a scan that is still running. */
@@ -456,7 +455,9 @@ class RpcClient(
      * wallet. Each object is `{"desc": ..., "range": [0, n]}` for a ranged
      * descriptor and `{"desc": ...}` for one with a fixed path.
      */
-    suspend fun scanTxOutSet(objects: JSONArray): JSONObject =
+    suspend fun scanTxOutSet(objects: JSONArray): JSONObject = scanTurns.scan { startScan(objects) }
+
+    private suspend fun startScan(objects: JSONArray): JSONObject =
         call(
             "scantxoutset",
             listOf("start", objects),
@@ -464,6 +465,24 @@ class RpcClient(
         ).asObject()
 
     suspend fun scanAbort(): Any? = call("scantxoutset", listOf("abort"), timeoutMs = 10_000)
+
+    /**
+     * Makes Core write its coins to the disk, and returns the height they are at.
+     *
+     * Core has no command for that, but it does so before it looks through them, and
+     * keeps its cache. So a search for nothing is started and ended again at once:
+     * looking through all coins would take a phone many minutes. Null while a scan of
+     * the owner is under way (see [ScanTurns]).
+     */
+    suspend fun writeCoins(): Long? = scanTurns.save {
+        coroutineScope {
+            val search = async { startScan(JSONArray()) }
+            // An "abort" that comes before Core is done writing is forgotten by Core
+            // when the search begins, so it is repeated.
+            while (withTimeoutOrNull(300) { search.join() } == null) runCatching { scanAbort() }
+            search.await().optLong("height")
+        }
+    }
 
     // --- UTXO snapshot export ----------------------------------------------
 
@@ -504,5 +523,8 @@ class RpcClient(
          * still making progress.
          */
         const val DUMP_TIMEOUT_MS = 2 * 60 * 60 * 1000
+
+        /** One for the app: every client talks to the same daemon. */
+        val scanTurns = ScanTurns()
     }
 }

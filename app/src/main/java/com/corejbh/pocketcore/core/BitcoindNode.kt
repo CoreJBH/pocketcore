@@ -155,6 +155,10 @@ class BitcoindNode(private val context: Context) {
         }
     }
 
+    /** The signal that ended this start's daemon, or null when it runs or exited by itself. */
+    fun endedBySignal(): Int? =
+        RestartPolicy.signalOf(runCatching { process?.exitValue() }.getOrNull())
+
     /** Waits for a clean exit after the stop RPC has been sent. */
     fun awaitExit(seconds: Long): Boolean {
         val current = process ?: return true

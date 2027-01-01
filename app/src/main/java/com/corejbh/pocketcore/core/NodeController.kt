@@ -372,6 +372,13 @@ object NodeController {
 
     /** One automatic restart per start attempt, used when an RPC port is busy. */
     private var autoRetried = false
+
+    /** Whether a daemon that Android ended is started again. */
+    private val restarts = RestartPolicy()
+
+    /** When the daemon is asked to write its coins, and the request that is under way. */
+    private val coinSaves = CoinSaves()
+    private var coinSave: Job? = null
     @Volatile private var ready = false
 
     /**
@@ -645,6 +652,7 @@ object NodeController {
                 if (force) forceOverride = true
                 settings.setShouldRun(true)
                 autoRetried = false
+                restarts.reset()
                 val config = settings.state.value
                 val gate = gateReason()
                 if (gate != null && !force) {
@@ -707,6 +715,7 @@ object NodeController {
                 val config = settings.state.value
                 if (node.isAlive()) stopProcess()
                 autoRetried = false
+                restarts.reset()
                 beginStartLocked(config)
             }
         }
@@ -749,6 +758,7 @@ object NodeController {
                 if (restartIfRunning) {
                     stopProcess()
                     autoRetried = false
+                    restarts.reset()
                     beginStartLocked(config)
                 }
             } else if (_state.value.status == NodeStatus.WAITING) {
@@ -1153,6 +1163,7 @@ object NodeController {
             return
         }
         _state.update { it.copy(pid = node.pid()) }
+        coinSaves.begin(SystemClock.elapsedRealtime())
         startPolling()
         startPulse(settings.state.value.network)
     }
@@ -1573,6 +1584,7 @@ object NodeController {
                     networkLabel = SystemState.networkLabel(appContext)
                 )
             }
+            saveCoinsWhenDue(generation, chain)
         } catch (error: RpcException) {
             if (error.code == HTTP_UNAUTHORIZED || error.code == HTTP_FORBIDDEN) {
                 // Something answered on the RPC port and refused this start's
@@ -1683,17 +1695,23 @@ object NodeController {
 
     /**
      * The daemon is gone. If it died because its RPC port was taken, restart it
-     * once on a verified free port; otherwise report the exact Core line.
+     * once on a verified free port. If Android ended it, start it again, a few times
+     * at most ([RestartPolicy]). Otherwise report the exact Core line.
      */
     private fun handleUnexpectedExit(generation: Long) {
         // The poll loop that found the daemon gone is retired at once, so no
         // second pass can enter here again while the restart is being decided.
         pollJob?.cancel()
         pollJob = null
+        val signal = node.endedBySignal()
+        val ranMillis = System.currentTimeMillis() - startedAt
+        val height = _state.value.blocks
         val detail = node.describeExit(settings.state.value.network)
-        val portProblem = detail.contains("Unable to bind", true) ||
-            detail.contains("Unable to start HTTP server", true) ||
-            detail.contains("already running", true)
+        val portProblem = signal == null && (
+            detail.contains("Unable to bind", true) ||
+                detail.contains("Unable to start HTTP server", true) ||
+                detail.contains("already running", true)
+            )
         scope.launch {
             mutex.withLock {
                 // Same rule as [handleForeignPort]: an exit noticed by a start
@@ -1704,6 +1722,7 @@ object NodeController {
                 // Read and set under the same lock as every other start, so two
                 // exits cannot both decide they are the one retry.
                 val retry = !autoRetried && portProblem && settings.state.value.shouldRun
+                val wait = restarts.delayBeforeRestart(signal, ranMillis, height)
                 if (retry) {
                     autoRetried = true
                     node.killStrayProcesses()
@@ -1716,9 +1735,71 @@ object NodeController {
                         )
                     }
                     beginStartLocked(settings.state.value)
+                } else if (wait != null) {
+                    Log.w(TAG, "bitcoind was ended by signal $signal at block $height. Starting it again in $wait ms.")
+                    _state.update {
+                        it.copy(
+                            status = NodeStatus.STARTING,
+                            detail = "The node was ended. Starting it again.",
+                            rpcReachable = false,
+                            pid = null
+                        )
+                    }
+                    startAgainAfter(generation, wait)
+                } else if (signal != null) {
+                    fail(RestartPolicy.gaveUp(signal))
                 } else {
                     fail(friendlyFailure(detail, _state.value.rpcPort))
                 }
+            }
+        }
+    }
+
+    /**
+     * Starts the node again after [waitMillis], unless the owner pressed STOP or
+     * START meanwhile. The Wi-Fi / charger gate counts as it does for every start.
+     */
+    private fun startAgainAfter(generation: Long, waitMillis: Long) {
+        scope.launch {
+            delay(waitMillis)
+            mutex.withLock {
+                val config = settings.state.value
+                if (!isCurrent(generation) || !config.shouldRun || node.isAlive()) return@withLock
+                val gate = gateReason()
+                if (gate == null) {
+                    beginStartLocked(config)
+                } else {
+                    policyPaused = true
+                    _state.update { it.copy(status = NodeStatus.WAITING, detail = gate) }
+                }
+            }
+        }
+    }
+
+    /**
+     * Has the daemon write its coins when it is time ([CoinSaves]), beside the poll
+     * loop: Core answers once it is done, and validates nothing in that moment.
+     */
+    private fun saveCoinsWhenDue(generation: Long, chain: BlockchainInfo) {
+        if (!coinSaves.due(chain.blocks, chain.pruneHeight, SystemClock.elapsedRealtime())) return
+        if (coinSave?.isActive == true || _state.value.snapshot.busy) return
+        coinSave = scope.launch {
+            val began = SystemClock.elapsedRealtime()
+            val height = try {
+                openSensitiveRpc().call?.client?.writeCoins()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "The coins were not written: ${error.message}")
+                null
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (!isCurrent(generation)) return@launch
+            if (height == null) {
+                coinSaves.postpone(now)
+            } else {
+                coinSaves.written(height, now)
+                Log.i(TAG, "The coins up to block $height were written in ${now - began} ms.")
             }
         }
     }
