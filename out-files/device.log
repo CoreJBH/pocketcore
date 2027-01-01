@@ -1,0 +1,34 @@
+restarting adbd as root
+Enforcing
+Performing Streamed Install
+Success
+prune=0
+dbcache=256
+[    40s] before tip 0 MB written by core 0 cache=0.3MiB(0txo)
+[   100s] before tip 0 MB written by core 0 cache=0.3MiB(0txo)
+[   161s] before tip 0 MB written by core 0 cache=0.3MiB(0txo)
+[   221s] before tip 0 MB written by core 0 cache=0.3MiB(0txo)
+[   281s] before tip 0 MB written by core 0 cache=0.3MiB(0txo)
+[   342s] before tip 18000 MB written by core 16 cache=4.3MiB(18523txo)
+[   404s] before tip 54866 MB written by core 51 cache=12.4MiB(59128txo)
+[   467s] before tip 89673 MB written by core 101 cache=19.8MiB(103755txo)
+[   532s] before tip 119698 MB written by core 226 cache=37.2MiB(223582txo)
+[   598s] before tip 139048 MB written by core 604 cache=126.2MiB(843586txo)
+[   665s] before tip 155229 MB written by core 977 cache=193.2MiB(1361809txo)
+[   732s] before tip 172888 MB written by core 1394 cache=243.5MiB(1651966txo)
+
+[   753s] before the app was ended at block 178373
+[   955s] !! took too long: loads again
+[   955s] RESULT before (178373, 0, 178373)
+[   958s] before last STOP at tip 72871 log bytes after the bind line 44069927 core 3083
+[   971s] before last last block in its log 79029 core gone after 0s clean shutdown: False
+2027-01-01T10:09:57Z [net] sending getdata (37 bytes) peer=0
+2027-01-01T10:09:57Z [net] received: block (374 bytes) peer=0
+2027-01-01T10:09:57Z [net] received block 0000000000400e25a699b69db5a8ab9143f4b3fe3eea9d75b8606d0abebfd2fb peer=0
+2027-01-01T10:09:57Z [net] Requesting block 000000000048b939cee53b1a8b903f098adeb680779f89c27a195b47a1b812cf (79127) peer=0
+2027-01-01T10:09:57Z [net] sending getdata (37 bytes) peer=0
+--------- beginning of main
+01-01 10:09:57.634  3047  3074 W PocketCore: Not sending RPC credentials to port 8332: its listener is not proven to be this node.
+['PocketCore', 'Mainnet full node', 'STOPPED', 'BLOCK HEIGHT', 'IDLE', '—', 'No chain data yet', '0.00%', 'waiting', '25.0 °C', 'ELECTRUM :50001', 'ESPLORA :3000']
+
+SUMMARY {'before app ended': (178373, 0, 178373), 'before last stop': (79029, False)}
