@@ -1,0 +1,6 @@
+versionCode 40 (1.5.4)
+
+- STOP lets the node save first. It goes on from the same block, instead of verifying hours of blocks again.
+- During a sync the node saves about every ten minutes, so less is lost when Android ends the app.
+- If Android ends only the node, the app starts it again.
+- The Bitcoin Core daemon is unchanged. Installs over 1.5.3 and keeps the chain.
