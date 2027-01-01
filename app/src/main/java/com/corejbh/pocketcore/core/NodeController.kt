@@ -372,6 +372,13 @@ object NodeController {
 
     /** One automatic restart per start attempt, used when an RPC port is busy. */
     private var autoRetried = false
+
+    /** Whether a daemon that Android ended is started again. */
+    private val restarts = RestartPolicy()
+
+    /** When the daemon is asked to write its coins, and the request that is under way. */
+    private val coinSaves = CoinSaves()
+    private var coinSave: Job? = null
     @Volatile private var ready = false
 
     /**
@@ -645,6 +652,7 @@ object NodeController {
                 if (force) forceOverride = true
                 settings.setShouldRun(true)
                 autoRetried = false
+                restarts.reset()
                 val config = settings.state.value
                 val gate = gateReason()
                 if (gate != null && !force) {
@@ -675,7 +683,7 @@ object NodeController {
                 forceOverride = false
                 // Stop the daemon first, then retire the foreground service, so the
                 // graceful shutdown is not interrupted by the activity going away.
-                stopProcess(graceful = true)
+                stopProcess()
                 NodeService.stopService(appContext)
                 _state.update {
                     it.copy(
@@ -705,8 +713,9 @@ object NodeController {
             mutex.withLock {
                 settings.setShouldRun(true)
                 val config = settings.state.value
-                if (node.isAlive()) stopProcess(graceful = true)
+                if (node.isAlive()) stopProcess()
                 autoRetried = false
+                restarts.reset()
                 beginStartLocked(config)
             }
         }
@@ -747,8 +756,9 @@ object NodeController {
             }
             if (node.isAlive()) {
                 if (restartIfRunning) {
-                    stopProcess(graceful = true)
+                    stopProcess()
                     autoRetried = false
+                    restarts.reset()
                     beginStartLocked(config)
                 }
             } else if (_state.value.status == NodeStatus.WAITING) {
@@ -873,7 +883,7 @@ object NodeController {
             if (gate != null) {
                 if (node.isAlive()) {
                     policyPaused = true
-                    stopProcess(graceful = true)
+                    stopProcess()
                 }
                 // Only a node that is running or meant to run shows WAITING; a
                 // stopped one stays stopped (see [gateMayWait]).
@@ -925,13 +935,16 @@ object NodeController {
             // probed and not moved (versionCode 19).
             p2pListener = !config.torProxy,
             stopOwnDaemon = { port ->
+                _state.update { it.copy(detail = "Waiting for the last run to save its work") }
                 // The daemon is only asked to stop with this start's own
                 // credentials when its listening socket is proved to be the
                 // daemon of this app ([listenerProvedOurs]): an orphan that is
                 // still loading does not answer anyway, and a foreign listener
                 // must never see the password.
-                if (listenerProvedOurs(port, ownPid)) {
+                if (listenerProvedOurs(port, ownPid) &&
                     RpcClient(port, config.rpcUser, config.rpcPassword).stopQuick()
+                ) {
+                    node.awaitPidExit(ownPids, EXIT_WAIT_SECONDS)
                 } else {
                     // Android 10+ keeps that socket table unreadable, so the
                     // proof above cannot be had for an orphan. The orphan's own
@@ -944,8 +957,15 @@ object NodeController {
         return choice
     }
 
-    /** How long a daemon that answered the stop RPC gets to finish and exit. */
-    private const val ORPHAN_EXIT_WAIT_SECONDS = 12L
+    /**
+     * How long a daemon that was asked to stop gets to finish and exit.
+     *
+     * It writes its coins first, up to the whole `dbcache`, and a warm phone's flash
+     * can take longer over that than the 25 and 12 seconds of earlier builds. A
+     * daemon that is killed then validates those blocks again. Nothing waits longer
+     * than the daemon needs: the wait ends when it does.
+     */
+    private const val EXIT_WAIT_SECONDS = 180L
 
     /**
      * Lines of the orphan's debug.log searched for its own bind line.
@@ -1004,8 +1024,7 @@ object NodeController {
                 val answered = outcome.isSuccess ||
                     outcome.exceptionOrNull()?.message?.contains("shutting down", true) == true
                 if (!answered) continue
-                if (node.awaitPidExit(pids, ORPHAN_EXIT_WAIT_SECONDS)) return true
-                break
+                return node.awaitPidExit(pids, EXIT_WAIT_SECONDS)
             }
         } else if (credentials.isNotEmpty()) {
             Log.w(
@@ -1016,7 +1035,7 @@ object NodeController {
         }
         // No credential goes to an endpoint that is not proven: the daemon of
         // this app is ended with SIGTERM instead, which is a clean shutdown too.
-        return node.terminateGracefully(pids, ORPHAN_EXIT_WAIT_SECONDS)
+        return node.terminateGracefully(pids, EXIT_WAIT_SECONDS)
     }
 
     /**
@@ -1037,35 +1056,19 @@ object NodeController {
     }
 
     /**
-     * True when the RPC credentials may be sent to [port] on behalf of [pid].
-     *
-     * Fail-closed: only a listening socket the daemon of this app itself holds
-     * ([SocketOwner.OURS]) receives the credentials. Everything else is refused,
-     * including [SocketOwner.UNKNOWN] - a port whose owner the /proc check and
-     * the debug.log fallback ([ListenerFallback]) together could not establish.
-     * An earlier build treated UNKNOWN as "probably ours"; that turned an
-     * unreadable /proc into a channel for the password.
-     *
-     * A refusal is followed by killing this app's stray daemons, so the node is
-     * not left retrying against a socket it cannot account for: the next start
-     * finds the endpoint free and generates a fresh credential pair.
-     */
-    private fun maySendCredentials(port: Int, pid: Int?): Boolean {
-        if (listenerProvedOurs(port, pid)) return true
-        Log.w(TAG, "Not sending RPC credentials to port $port: its listener is not proven to be this node.")
-        node.killStrayProcesses()
-        return false
-    }
-
-    /**
      * True when the listening socket on [port] is proved to belong to the
      * daemon [pid] - by the /proc socket table where it can be read, by the
      * daemon's own debug.log where it cannot ([BitcoindNode.listenerOwner]).
      *
-     * This is the proof the stop path above starts from; unlike
-     * [maySendCredentials] a refusal here has no side effect, because the
-     * Android 10+ caller still has the orphan's own files to try
-     * ([stopOrphanDaemon]).
+     * Fail-closed: only [SocketOwner.OURS] receives the credentials. Everything
+     * else is refused, including [SocketOwner.UNKNOWN] - a port whose owner the
+     * /proc check and the debug.log fallback ([ListenerFallback]) together could
+     * not establish. An earlier build treated UNKNOWN as "probably ours"; that
+     * turned an unreadable /proc into a channel for the password.
+     *
+     * A refusal has no side effect. It says that the port is unproven, not that the
+     * daemon is broken, so a caller that wants the daemon to end sends it a signal
+     * ([BitcoindNode.terminateGracefully]) instead of killing it.
      */
     private fun listenerProvedOurs(port: Int, pid: Int?): Boolean =
         credentialsAllowed(node.listenerOwner(port, pid))
@@ -1160,6 +1163,7 @@ object NodeController {
             return
         }
         _state.update { it.copy(pid = node.pid()) }
+        coinSaves.begin(SystemClock.elapsedRealtime())
         startPolling()
         startPulse(settings.state.value.network)
     }
@@ -1513,7 +1517,7 @@ object NodeController {
                     // The owner of the port could not be established, even with
                     // the fallback (no PID, or no bind evidence in this start's
                     // log), so the credentials are withheld here too (the same
-                    // fail-closed rule as [maySendCredentials]). A daemon that
+                    // fail-closed rule as [listenerProvedOurs]). A daemon that
                     // just started can take a moment to show its /proc entry, so
                     // the poll loop simply asks again; past the startup grace a
                     // port that stays unaccounted for is reported instead of used.
@@ -1580,6 +1584,7 @@ object NodeController {
                     networkLabel = SystemState.networkLabel(appContext)
                 )
             }
+            saveCoinsWhenDue(generation, chain)
         } catch (error: RpcException) {
             if (error.code == HTTP_UNAUTHORIZED || error.code == HTTP_FORBIDDEN) {
                 // Something answered on the RPC port and refused this start's
@@ -1690,17 +1695,23 @@ object NodeController {
 
     /**
      * The daemon is gone. If it died because its RPC port was taken, restart it
-     * once on a verified free port; otherwise report the exact Core line.
+     * once on a verified free port. If Android ended it, start it again, a few times
+     * at most ([RestartPolicy]). Otherwise report the exact Core line.
      */
     private fun handleUnexpectedExit(generation: Long) {
         // The poll loop that found the daemon gone is retired at once, so no
         // second pass can enter here again while the restart is being decided.
         pollJob?.cancel()
         pollJob = null
+        val signal = node.endedBySignal()
+        val ranMillis = System.currentTimeMillis() - startedAt
+        val height = _state.value.blocks
         val detail = node.describeExit(settings.state.value.network)
-        val portProblem = detail.contains("Unable to bind", true) ||
-            detail.contains("Unable to start HTTP server", true) ||
-            detail.contains("already running", true)
+        val portProblem = signal == null && (
+            detail.contains("Unable to bind", true) ||
+                detail.contains("Unable to start HTTP server", true) ||
+                detail.contains("already running", true)
+            )
         scope.launch {
             mutex.withLock {
                 // Same rule as [handleForeignPort]: an exit noticed by a start
@@ -1711,6 +1722,7 @@ object NodeController {
                 // Read and set under the same lock as every other start, so two
                 // exits cannot both decide they are the one retry.
                 val retry = !autoRetried && portProblem && settings.state.value.shouldRun
+                val wait = restarts.delayBeforeRestart(signal, ranMillis, height)
                 if (retry) {
                     autoRetried = true
                     node.killStrayProcesses()
@@ -1723,9 +1735,71 @@ object NodeController {
                         )
                     }
                     beginStartLocked(settings.state.value)
+                } else if (wait != null) {
+                    Log.w(TAG, "bitcoind was ended by signal $signal at block $height. Starting it again in $wait ms.")
+                    _state.update {
+                        it.copy(
+                            status = NodeStatus.STARTING,
+                            detail = "The node was ended. Starting it again.",
+                            rpcReachable = false,
+                            pid = null
+                        )
+                    }
+                    startAgainAfter(generation, wait)
+                } else if (signal != null) {
+                    fail(RestartPolicy.gaveUp(signal))
                 } else {
                     fail(friendlyFailure(detail, _state.value.rpcPort))
                 }
+            }
+        }
+    }
+
+    /**
+     * Starts the node again after [waitMillis], unless the owner pressed STOP or
+     * START meanwhile. The Wi-Fi / charger gate counts as it does for every start.
+     */
+    private fun startAgainAfter(generation: Long, waitMillis: Long) {
+        scope.launch {
+            delay(waitMillis)
+            mutex.withLock {
+                val config = settings.state.value
+                if (!isCurrent(generation) || !config.shouldRun || node.isAlive()) return@withLock
+                val gate = gateReason()
+                if (gate == null) {
+                    beginStartLocked(config)
+                } else {
+                    policyPaused = true
+                    _state.update { it.copy(status = NodeStatus.WAITING, detail = gate) }
+                }
+            }
+        }
+    }
+
+    /**
+     * Has the daemon write its coins when it is time ([CoinSaves]), beside the poll
+     * loop: Core answers once it is done, and validates nothing in that moment.
+     */
+    private fun saveCoinsWhenDue(generation: Long, chain: BlockchainInfo) {
+        if (!coinSaves.due(chain.blocks, chain.pruneHeight, SystemClock.elapsedRealtime())) return
+        if (coinSave?.isActive == true || _state.value.snapshot.busy) return
+        coinSave = scope.launch {
+            val began = SystemClock.elapsedRealtime()
+            val height = try {
+                openSensitiveRpc().call?.client?.writeCoins()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "The coins were not written: ${error.message}")
+                null
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (!isCurrent(generation)) return@launch
+            if (height == null) {
+                coinSaves.postpone(now)
+            } else {
+                coinSaves.written(height, now)
+                Log.i(TAG, "The coins up to block $height were written in ${now - began} ms.")
             }
         }
     }
@@ -1746,7 +1820,12 @@ object NodeController {
         }
     }
 
-    private suspend fun stopProcess(graceful: Boolean) {
+    /**
+     * Ends the daemon in good order: it is asked to stop, it writes its state out,
+     * and it is never killed here. STOP, a closed Wi-Fi or charger gate, a changed
+     * setting and a wipe all come through this.
+     */
+    private suspend fun stopProcess() {
         // A stop: a reply that is already on its way must not resurrect RUNNING.
         lifecycle.next()
         pollJob?.cancel()
@@ -1764,22 +1843,24 @@ object NodeController {
             rpc = null
             return
         }
-        _state.update { it.copy(status = NodeStatus.STOPPING, detail = "Stopping bitcoind") }
+        _state.update { it.copy(status = NodeStatus.STOPPING, detail = "Stopping bitcoind. It saves its work first.") }
         val client = rpc
         // A stop request is Basic Auth: it goes out only when the daemon is the
-        // one listening on the port. If the endpoint changed hands, the process
-        // is terminated without handing anyone the password.
-        val maySend = client != null && maySendCredentials(client.port, node.pid())
-        if (graceful && maySend) {
-            runCatching { client.stop() }
-            if (!node.awaitExit(25)) node.destroy()
+        // one listening on the port.
+        val asked = client != null && listenerProvedOurs(client.port, node.pid()) &&
+            runCatching { client.stop() }.isSuccess
+        if (asked) {
+            node.awaitExit(EXIT_WAIT_SECONDS)
         } else {
-            // Either a hard stop was asked for, or the endpoint is not proven to
-            // be this node's. Nothing is told the password: the process is ended
-            // here, and [maySendCredentials] has already cleared any stray daemon
-            // of this app so the next start finds a clean port.
-            node.destroy()
+            // The port is not proven to be this daemon's, or the daemon did not
+            // answer. A signal needs no password, and Core ends in good order on it
+            // as well: it writes its coins, so no block is validated twice.
+            Log.w(TAG, "Stopping bitcoind with a signal: the stop request could not be sent.")
+            node.terminateGracefully(node.ownDaemonPids(), EXIT_WAIT_SECONDS)
         }
+        // Lets go of the process. One that is still at work has had its request and
+        // is waited for again before the next start ([resolvePorts]).
+        node.destroy()
         rpc = null
     }
 
@@ -2372,7 +2453,7 @@ object NodeController {
             snapshotGate.run {
                 mutex.withLock {
                 settings.setShouldRun(false)
-                stopProcess(graceful = true)
+                stopProcess()
                 NodeService.stopService(appContext)
                 node.killStrayProcesses()
                 val dir = NodePaths.dataDir(appContext)

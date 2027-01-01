@@ -1,5 +1,6 @@
 package com.corejbh.pocketcore.core
 
+import java.io.File
 import java.time.Instant
 
 /**
@@ -128,4 +129,57 @@ object ListenerFallback {
 
     private fun isLoopback(host: String): Boolean =
         host == "127.0.0.1" || host == "::1" || host == "[::1]" || host.equals("localhost", true)
+}
+
+/**
+ * What one start's debug.log showed about the RPC port, kept for as long as that
+ * start's daemon lives.
+ *
+ * The line that shows the bind is written once, and the part of the log that is
+ * read for it is bounded. Core shortens a log of more than 11 MB when it starts,
+ * so the line then sits close to the end of the file, and a sync writes past it
+ * within minutes. A daemon that was proved to hold the port at its start looked
+ * like a stranger later on: STOP killed it instead of asking it to stop, and the
+ * blocks it had validated since it last wrote its coins were validated again. A
+ * daemon keeps its RPC port until it ends, so what was seen once stays true.
+ */
+internal class BindEvidence {
+
+    private var log: File? = null
+    private var offset = 0L
+    private var startedAt = 0L
+    private var boundPort = 0
+
+    /**
+     * A new start: everything [debugLog] holds now was written by earlier runs,
+     * and whatever an earlier daemon was seen to hold says nothing about this one.
+     */
+    @Synchronized
+    fun begin(debugLog: File, nowMillis: Long) {
+        log = debugLog
+        offset = if (debugLog.isFile) debugLog.length() else 0L
+        // If Core shortens the log the offset points past its end and the read
+        // starts earlier (see [NodePaths.readFromWindow]). The lines of the run
+        // before are then told apart from this run's by their timestamp.
+        startedAt = nowMillis
+        boundPort = 0
+    }
+
+    /** True once this start's log has shown its daemon binding [port] on loopback. */
+    @Synchronized
+    fun confirms(port: Int): Boolean {
+        if (boundPort != 0 && boundPort == port) return true
+        val window = NodePaths.readFromWindow(log ?: return false, offset)
+        val confirmed = ListenerFallback.rpcBindConfirmed(
+            logWindow = window.text,
+            port = port,
+            // Only the window of a shortened file holds lines of an earlier run, so
+            // only there does the bind have to be stamped at or after this start: an
+            // old `Binding RPC` line on this very port would otherwise vouch for a
+            // port that another app has since taken.
+            sinceMillis = if (window.fromStartAfterShrink) startedAt else null
+        )
+        if (confirmed) boundPort = port
+        return confirmed
+    }
 }

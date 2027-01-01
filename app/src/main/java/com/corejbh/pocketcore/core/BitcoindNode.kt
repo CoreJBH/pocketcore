@@ -134,14 +134,7 @@ class BitcoindNode(private val context: Context) {
         NodePaths.processLog(context).writeText("")
         // The bind evidence starts here: everything debug.log already holds was
         // written by earlier runs and must not vouch for this start.
-        val evidenceLog = NodePaths.debugLog(context, network)
-        bindEvidenceLog = evidenceLog
-        bindEvidenceOffset = if (evidenceLog.isFile) evidenceLog.length() else 0L
-        // The same moment, in wall-clock terms: if Core shrinks the log at startup
-        // the offset points past the end of the file, the read falls back to the
-        // file's start (see [NodePaths.readFromWindow]), and the preserved lines of
-        // the run before have to be told apart from this run's by their timestamp.
-        bindEvidenceStartedAt = System.currentTimeMillis()
+        bindEvidence.begin(NodePaths.debugLog(context, network), System.currentTimeMillis())
 
         val args = listOf(
             binary.absolutePath,
@@ -161,6 +154,10 @@ class BitcoindNode(private val context: Context) {
             "Could not start bitcoind: ${error.message}"
         }
     }
+
+    /** The signal that ended this start's daemon, or null when it runs or exited by itself. */
+    fun endedBySignal(): Int? =
+        RestartPolicy.signalOf(runCatching { process?.exitValue() }.getOrNull())
 
     /** Waits for a clean exit after the stop RPC has been sent. */
     fun awaitExit(seconds: Long): Boolean {
@@ -326,7 +323,7 @@ class BitcoindNode(private val context: Context) {
      * [SocketOwner.UNKNOWN] means the question could not be answered - no pid, a
      * /proc entry that cannot be read, a socket table that is missing. Callers
      * that transmit the password treat it as "not proven to be ours" and refuse
-     * (see `NodeController.maySendCredentials`): an unreadable /proc must not
+     * (see `NodeController.listenerProvedOurs`): an unreadable /proc must not
      * become a channel for the credentials.
      *
      * [probe] is the loopback connect used only when the daemon's namespace shows
@@ -354,12 +351,8 @@ class BitcoindNode(private val context: Context) {
 
     private val FILE_TABLES = listOf("net/tcp", "net/tcp6")
 
-    /** debug.log file and byte offset this start's bind evidence begins at. */
-    @Volatile private var bindEvidenceLog: File? = null
-    @Volatile private var bindEvidenceOffset: Long = 0L
-
-    /** Wall-clock moment of this start's [bindEvidenceOffset]. */
-    @Volatile private var bindEvidenceStartedAt: Long = 0L
+    /** What this start's debug.log showed about the RPC port. */
+    private val bindEvidence = BindEvidence()
 
     /**
      * The verdict when /proc could not answer ([SocketOwner.UNKNOWN]).
@@ -373,30 +366,14 @@ class BitcoindNode(private val context: Context) {
      *
      * The fallback rests on the daemon this process started ([isAlive]): an
      * orphan left by an earlier app process has no bind evidence in this
-     * process's hands, so it stays UNKNOWN and is refused the credentials -
-     * killed ungracefully instead, as in the previous build.
+     * process's hands, so it stays UNKNOWN and is refused the credentials. It is
+     * ended with a signal instead, which needs none ([terminateGracefully]).
      */
     private fun fallbackOwner(rpcPort: Int, probe: (Int) -> Boolean): SocketOwner {
-        val log = bindEvidenceLog
-        val confirmed = if (log == null) {
-            false
-        } else {
-            val window = NodePaths.readFromWindow(log, bindEvidenceOffset)
-            ListenerFallback.rpcBindConfirmed(
-                logWindow = window.text,
-                port = rpcPort,
-                // Only a window taken from the start of a shrunken file holds
-                // lines an earlier run wrote, so only there does the bind have to
-                // be stamped at or after this start: a preserved `Binding RPC`
-                // line of the previous run, on this very port, would otherwise
-                // vouch for a port that another app has since taken.
-                sinceMillis = if (window.fromStartAfterShrink) bindEvidenceStartedAt else null
-            )
-        }
         return ListenerFallback.owner(
             alive = isAlive(),
             portOpen = probe(rpcPort),
-            bindConfirmed = confirmed
+            bindConfirmed = bindEvidence.confirms(rpcPort)
         )
     }
 
