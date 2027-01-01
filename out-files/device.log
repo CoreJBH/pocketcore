@@ -1,0 +1,87 @@
+
+Enforcing
+Performing Streamed Install
+Success
+[   379s] before short log STOP at tip 5405 log bytes after the bind line 3684871 core 2762
+[   401s] before short log last block in its log 11110 core gone after 9s clean shutdown: True
+2027-01-01T08:58:35Z prevout.00 thread exit
+2027-01-01T08:58:35Z prevout.01 thread exit
+2027-01-01T08:58:35Z prevout.07 thread exit
+2027-01-01T08:58:35Z prevout.06 thread exit
+2027-01-01T08:58:36Z Shutdown done
+
+['PocketCore', 'Mainnet full node', 'STOPPED', 'BLOCK HEIGHT', 'IDLE', '—', 'No chain data yet', '0.00%', 'waiting', '25.0 °C', 'ELECTRUM :50001', 'ESPLORA :3000']
+[   403s] log is now 19021044
+[   425s] before started, goes on from height 11110
+[   425s] log after the start 10728195
+[   437s] before long log STOP at tip 20138 log bytes after the bind line 5531166 core 3434
+[   449s] before long log last block in its log 25036 core gone after 3s clean shutdown: False
+2027-01-01T08:59:24Z [net] sending getdata (37 bytes) peer=6
+2027-01-01T08:59:24Z [net] received: block (216 bytes) peer=9
+2027-01-01T08:59:24Z [net] received block 0000000034d4f7244bd4b408cdd34c07bb2578946ab86079400aa499ca130d3f peer=9
+2027-01-01T08:59:24Z [net] Requesting block 000000002febf99d3f8061f09a471b7b5997d02350ee427528bf62c10f3ceffc (25337) peer=9
+2027-01-01T08:59:24Z [net] sending getdata (37 bytes) peer=9
+--------- beginning of main
+01-01 08:59:24.780  2561  2948 W PocketCore: Not sending RPC credentials to port 8332: its listener is not proven to be this node.
+['PocketCore', 'Mainnet full node', 'STOPPED', 'BLOCK HEIGHT', 'IDLE', '—', 'No chain data yet', '0.00%', 'waiting', '25.0 °C', 'ELECTRUM :50001', 'ESPLORA :3000']
+[   467s] before again started, goes on from height 11110
+[   467s] RESULT before {'short': (11110, True, 11110), 'long': (25036, False, 11110), 'repeated': 13926}
+Performing Streamed Install
+Success
+[   733s] after short log STOP at tip 4412 log bytes after the bind line 3320063 core 3889
+[   754s] after short log last block in its log 12602 core gone after 6s clean shutdown: True
+2027-01-01T09:04:30Z prevout.05 thread exit
+2027-01-01T09:04:30Z prevout.06 thread exit
+2027-01-01T09:04:30Z prevout.02 thread exit
+2027-01-01T09:04:30Z prevout.03 thread exit
+2027-01-01T09:04:31Z Shutdown done
+
+['PocketCore', 'Mainnet full node', 'STOPPED', 'BLOCK HEIGHT', 'IDLE', '—', 'No chain data yet', '0.00%', 'waiting', '25.0 °C', 'ELECTRUM :50001', 'ESPLORA :3000']
+[   756s] log is now 20115202
+[   781s] after started, goes on from height 12602
+[   781s] log after the start 14891185
+[   787s] after long log STOP at tip 24057 log bytes after the bind line 6934890 core 4406
+[   802s] after long log last block in its log 29182 core gone after 0s clean shutdown: True
+2027-01-01T09:05:19Z prevout.02 thread exit
+2027-01-01T09:05:19Z prevout.05 thread exit
+2027-01-01T09:05:19Z prevout.04 thread exit
+2027-01-01T09:05:19Z prevout.01 thread exit
+2027-01-01T09:05:19Z Shutdown done
+
+['PocketCore', 'Mainnet full node', 'STOPPED', 'BLOCK HEIGHT', 'IDLE', '—', 'No chain data yet', '0.00%', 'waiting', '25.0 °C', 'ELECTRUM :50001', 'ESPLORA :3000']
+[   819s] after again started, goes on from height 29182
+[   819s] RESULT after {'short': (12602, True, 12602), 'long': (29182, True, 29182), 'repeated': 0}
+[   821s] does not answer STOP at tip 31758 log bytes after the bind line 1553719 core 4593
+[   857s] core wakes up
+[   868s] does not answer last block in its log 31758 core gone after 34s clean shutdown: True
+2027-01-01T09:06:24Z prevout.02 thread exit
+2027-01-01T09:06:24Z prevout.03 thread exit
+2027-01-01T09:06:24Z prevout.01 thread exit
+2027-01-01T09:06:24Z prevout.04 thread exit
+2027-01-01T09:06:24Z Shutdown done
+--------- beginning of main
+01-01 09:06:11.057  3728  3887 W PocketCore: Stopping bitcoind with a signal: the stop request could not be sent.
+['PocketCore', 'Mainnet full node', 'STOPPED', 'BLOCK HEIGHT', 'IDLE', '—', 'No chain data yet', '0.00%', 'waiting', '25.0 °C', 'ELECTRUM :50001', 'ESPLORA :3000']
+[   885s] after not answering started, goes on from height 31758
+[   886s] app process dies 3728 4772 tip 32876
+[   890s] core after that 4872
+
+2027-01-01T09:05:42Z UpdateTip: new best=0000000056e65729f0b5a35f74e5102b016e3c0ab351107654eb760b04529210 height=31758 version=0x00000001 log2_work=46.954900 tx=31978 date='2009-12-27T03:24:34Z' progr
+2027-01-01T09:06:24Z Shutdown done
+2027-01-01T09:06:34Z Binding RPC on address 127.0.0.1 port 8332
+2027-01-01T09:06:38Z Loaded best chain: hashBestChain=0000000056e65729f0b5a35f74e5102b016e3c0ab351107654eb760b04529210 height=31758 date=2009-12-27T03:24:34Z progress=0.000021
+--
+2027-01-01T09:06:45Z UpdateTip: new best=00000000405620d578c4fe743bad97cc565c4c0b97f286941b61c19f34caa5ad height=32876 version=0x00000001 log2_work=47.009789 tx=33098 date='2010-01-03T18:03:17Z' progr
+2027-01-01T09:06:50Z Binding RPC on address 127.0.0.1 port 8332
+2027-01-01T09:06:56Z Loaded best chain: hashBestChain=0000000056e65729f0b5a35f74e5102b016e3c0ab351107654eb760b04529210 height=31758 date=2009-12-27T03:24:34Z progress=0.000021
+[   937s] end STOP at tip 55861 log bytes after the bind line 14462547 core 4872
+[   958s] end last block in its log 65758 core gone after 3s clean shutdown: True
+2027-01-01T09:07:52Z prevout.05 thread exit
+2027-01-01T09:07:52Z prevout.01 thread exit
+2027-01-01T09:07:52Z prevout.04 thread exit
+2027-01-01T09:07:52Z prevout.06 thread exit
+2027-01-01T09:07:53Z Shutdown done
+
+['PocketCore', 'Mainnet full node', 'STOPPED', 'BLOCK HEIGHT', 'IDLE', '—', 'No chain data yet', '0.00%', 'waiting', '25.0 °C', 'ELECTRUM :50001', 'ESPLORA :3000']
+
+SUMMARY {'before': {'short': (11110, True, 11110), 'long': (25036, False, 11110), 'repeated': 13926}, 'after': {'short': (12602, True, 12602), 'long': (29182, True, 29182), 'repeated': 0}, 'silent': (31758, True, 31758), 'app died': (32876, 54440, '4772', '4872')}

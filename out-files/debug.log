@@ -1,0 +1,300 @@
+2027-01-01T09:07:51Z UpdateTip: new best=00000000033ba6a1d9486d8050fe4ecadab2567210d77c48906a993d714cf5dd height=65655 version=0x00000001 log2_work=50.242799 tx=74903 date='2010-07-12T07:00:25Z' progress=0.000050 cache=7.5MiB(39053txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000006789857391e808e37613fdf1175710c9354475d7fb795a5d0f32fea height=65656 version=0x00000001 log2_work=50.242908 tx=74906 date='2010-07-12T07:02:58Z' progress=0.000050 cache=7.5MiB(39056txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000286f21c7a9cf9025937ae27ba0bc36e8ba3380420a8ef53a480dcc5 height=65657 version=0x00000001 log2_work=50.243017 tx=74908 date='2010-07-12T07:03:08Z' progress=0.000050 cache=7.5MiB(39058txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000001022ccf65d715c3e75e96c34cf8f86d92e6cde8be7e052fa8379149 height=65658 version=0x00000001 log2_work=50.243127 tx=74911 date='2010-07-12T07:04:09Z' progress=0.000050 cache=7.5MiB(39061txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000000ccf35b17bc28a42c0c5210376d4f633c7ca48ebf9beb08bdb09660 height=65659 version=0x00000001 log2_work=50.243236 tx=74912 date='2010-07-12T07:07:34Z' progress=0.000050 cache=7.5MiB(39062txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000006d06bce1c21f8e88117373895fb1afd6747ff11cdb63f94cbb9988f height=65660 version=0x00000001 log2_work=50.243345 tx=74914 date='2010-07-12T07:09:23Z' progress=0.000050 cache=7.5MiB(39064txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000000af5d83287ce07654bf4e22a9949c40fcccb9c7d7fac2e373c3aa21 height=65661 version=0x00000001 log2_work=50.243454 tx=74917 date='2010-07-12T07:13:50Z' progress=0.000050 cache=7.5MiB(39067txo)
+2027-01-01T09:07:51Z [net] Requesting block 000000000a1fa9cac42b98ab5a10fb9ed5077f792938c49ce76ece3ef97eb18c (66035) peer=3
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=3
+2027-01-01T09:07:51Z [net] received: block (986 bytes) peer=1
+2027-01-01T09:07:51Z [net] received block 00000000034df461dc82c7b984c124c4243a07292ebfcc171823c4fc51c18d4f peer=1
+2027-01-01T09:07:51Z [net] Requesting block 00000000018dc0538c417a5a0713bc116d04d9a0b551e470b3a8b8322d3d930e (66036) peer=1
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=1
+2027-01-01T09:07:51Z [net] received: block (215 bytes) peer=5
+2027-01-01T09:07:51Z [net] received block 0000000002c1f12cda935e4d0231976550a4479fc35e719632bf9abef1c71dde peer=5
+2027-01-01T09:07:51Z [net] Requesting block 0000000009325c16c392b0edf15cc674ffb28dde9cf56c969dac56826432ca18 (66037) peer=5
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=5
+2027-01-01T09:07:51Z [net] received: block (216 bytes) peer=3
+2027-01-01T09:07:51Z [net] received block 00000000019c5ac1ba80deaf55bdeffa6469b67a8911d7c56b29745897d04adb peer=3
+2027-01-01T09:07:51Z UpdateTip: new best=00000000019c5ac1ba80deaf55bdeffa6469b67a8911d7c56b29745897d04adb height=65662 version=0x00000001 log2_work=50.243564 tx=74918 date='2010-07-12T07:15:05Z' progress=0.000050 cache=7.5MiB(39068txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000754de3bd823584471a9d4b35a6ab1f9167f3b89040085035dcbcf32 height=65663 version=0x00000001 log2_work=50.243673 tx=74919 date='2010-07-12T07:16:46Z' progress=0.000050 cache=7.5MiB(39069txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000000f841f4eaf9474663b1291a507ce4972c3ff66daa7e0d59cd737b77 height=65664 version=0x00000001 log2_work=50.243782 tx=74921 date='2010-07-12T07:17:08Z' progress=0.000050 cache=7.5MiB(39071txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000009f9012f86aecc8b916cb58a3f22373e59a7ad3fd660ee8d37c36ec8 height=65665 version=0x00000001 log2_work=50.243891 tx=74923 date='2010-07-12T07:13:02Z' progress=0.000050 cache=7.5MiB(39073txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000036c55473c2b8be946c7f1458965c2c21e43b24f900b764defb063c3 height=65666 version=0x00000001 log2_work=50.244001 tx=74924 date='2010-07-12T07:19:55Z' progress=0.000050 cache=7.5MiB(39074txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000000558846a44be0083e61ac5a4f61768e3cb55c61e06bf8fbf6197b63 height=65667 version=0x00000001 log2_work=50.244110 tx=74925 date='2010-07-12T07:19:40Z' progress=0.000050 cache=7.5MiB(39075txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000006c63171aeb5b663330e165481e42c031f26929a3dca2f663727fb94 height=65668 version=0x00000001 log2_work=50.244219 tx=74928 date='2010-07-12T07:24:39Z' progress=0.000050 cache=7.5MiB(39078txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000463539bc88f905d704772b04bbe4d3ac497449c57125e6b71a1a6d2 height=65669 version=0x00000001 log2_work=50.244328 tx=74930 date='2010-07-12T07:27:40Z' progress=0.000050 cache=7.5MiB(39080txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000002f088ac9afbb4f21ed103e25ab99b76f97f7cedc0d9f879e0f891c9 height=65670 version=0x00000001 log2_work=50.244437 tx=74931 date='2010-07-12T07:27:34Z' progress=0.000050 cache=7.5MiB(39081txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000002279f72ec11e64b8659e7222873c2a4b9943e07e74aa1a342daa264 height=65671 version=0x00000001 log2_work=50.244547 tx=74938 date='2010-07-12T07:34:58Z' progress=0.000050 cache=7.5MiB(39086txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000070ecfa0fa95de488f92159a581a33507e0519b252b1c2c8e56d00f6 height=65672 version=0x00000001 log2_work=50.244656 tx=74942 date='2010-07-12T07:37:35Z' progress=0.000050 cache=7.5MiB(39088txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000002fa8e9b25e607ab153e0861c99b6ca97868b2effa571c19569f8a62 height=65673 version=0x00000001 log2_work=50.244765 tx=74953 date='2010-07-12T07:47:20Z' progress=0.000050 cache=7.5MiB(39099txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000003f6413ff1c1cb3bc25f8c214b6cfefab4cbc0196eabf9b409630d13 height=65674 version=0x00000001 log2_work=50.244874 tx=74959 date='2010-07-12T07:52:15Z' progress=0.000050 cache=7.5MiB(39104txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000007b7bddc64bd041ac6c526c61ed813e21681609a0b65b6f017658443 height=65675 version=0x00000001 log2_work=50.244983 tx=74964 date='2010-07-12T07:54:30Z' progress=0.000050 cache=7.5MiB(39109txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000007fd78b54e88c3f6d6de3438fabba836d86f14f58d4724197f38612 height=65676 version=0x00000001 log2_work=50.245092 tx=74966 date='2010-07-12T07:54:04Z' progress=0.000050 cache=7.5MiB(39111txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000009d24e95e833315919b2ad16d16fe66e131519ab2ffc78b9de852622 height=65677 version=0x00000001 log2_work=50.245201 tx=74969 date='2010-07-12T07:54:58Z' progress=0.000050 cache=7.5MiB(39114txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000085aee745b352f49249bcbe373865a4b37d74d48b3c9cbcfabe3a8dd height=65678 version=0x00000001 log2_work=50.245311 tx=74972 date='2010-07-12T08:00:58Z' progress=0.000050 cache=7.5MiB(39117txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000009b999796f06a27401061811c0e433208c4d3abda2f429d24ab03512 height=65679 version=0x00000001 log2_work=50.245420 tx=74975 date='2010-07-12T08:02:43Z' progress=0.000050 cache=7.5MiB(39120txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000008fb2cc40bfc5943b844b2da8bb8da39bd897f8c21871f52234001a8 height=65680 version=0x00000001 log2_work=50.245529 tx=74976 date='2010-07-12T08:04:26Z' progress=0.000050 cache=7.5MiB(39121txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000006155350271a81afc5e598e6a74b45605062d365c5cb1056a265220 height=65681 version=0x00000001 log2_work=50.245638 tx=74977 date='2010-07-12T08:07:40Z' progress=0.000050 cache=7.5MiB(39122txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000019c9f2a2cf48d3bb654124648ea17996fbc88ef598f9954febf10dd height=65682 version=0x00000001 log2_work=50.245747 tx=74983 date='2010-07-12T08:10:08Z' progress=0.000050 cache=7.5MiB(39126txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000ae13f7ea1daef4f2737a668fd2d8017786d59496f6edf075137aa48 height=65683 version=0x00000001 log2_work=50.245856 tx=74987 date='2010-07-12T08:15:27Z' progress=0.000050 cache=7.5MiB(39129txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000002a13068ac098c34217f94a38f6e4951214a08888e7de6bcd86c74e9 height=65684 version=0x00000001 log2_work=50.245965 tx=74997 date='2010-07-12T08:20:21Z' progress=0.000050 cache=7.5MiB(39138txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000073d3ad377472be70d5dad025fc73f604174afd74a0e2837361098ba height=65685 version=0x00000001 log2_work=50.246074 tx=75000 date='2010-07-12T08:23:19Z' progress=0.000050 cache=7.5MiB(39141txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000039cc035c1778fb259ccb4d3807de11ff82d8983f78ba69c72960a61 height=65686 version=0x00000001 log2_work=50.246183 tx=75001 date='2010-07-12T08:23:25Z' progress=0.000050 cache=7.5MiB(39142txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000004c576a6d7e626d84907d234ea99bdb26fa2f660f023fb531e863f98 height=65687 version=0x00000001 log2_work=50.246292 tx=75004 date='2010-07-12T08:23:18Z' progress=0.000050 cache=7.5MiB(39145txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000006fe482999fddc228cc615c979dbeae734bd072576c77e5c89147c8f height=65688 version=0x00000001 log2_work=50.246401 tx=75006 date='2010-07-12T08:26:46Z' progress=0.000050 cache=7.5MiB(39147txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000510a832234216cedb9d4420b436087d64da11c8baea9a14e2713161 height=65689 version=0x00000001 log2_work=50.246510 tx=75011 date='2010-07-12T08:33:39Z' progress=0.000050 cache=7.5MiB(39151txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000007a6155c12d57c8dd8960eb227d554cd65a0f293e807978ffafdfd7c height=65690 version=0x00000001 log2_work=50.246619 tx=75012 date='2010-07-12T08:34:09Z' progress=0.000050 cache=7.5MiB(39152txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000009456453e701ec21a55e5b09cf8fb4f94d473df265c8ac430c694cb7 height=65691 version=0x00000001 log2_work=50.246728 tx=75013 date='2010-07-12T08:35:00Z' progress=0.000050 cache=7.5MiB(39153txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000009c21cf6d41545cf2774cc2b05a1aed65b9a68d756ed95ff9f50ccb8 height=65692 version=0x00000001 log2_work=50.246837 tx=75020 date='2010-07-12T08:36:24Z' progress=0.000050 cache=7.5MiB(39160txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000480b0994f3a2d3f7545faf388dd3fe6fd6e942a61e931b3558f18dd height=65693 version=0x00000001 log2_work=50.246946 tx=75022 date='2010-07-12T08:39:04Z' progress=0.000050 cache=7.5MiB(39162txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000008c90acaae1de1840ece7b70a1543c7f23a1ef4601063c1afcfe6765 height=65694 version=0x00000001 log2_work=50.247055 tx=75023 date='2010-07-12T08:41:03Z' progress=0.000050 cache=7.5MiB(39163txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000441a58645f7fdf0a63826fdc9e6c0a5d54e249d436b7923961bc08c height=65695 version=0x00000001 log2_work=50.247164 tx=75024 date='2010-07-12T08:40:30Z' progress=0.000050 cache=7.5MiB(39164txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000a1ff9b5aabe4ea7a4acf7eaa5fd9753d4aeec2a33f6f97f2cda6c67 height=65696 version=0x00000001 log2_work=50.247273 tx=75029 date='2010-07-12T08:44:05Z' progress=0.000050 cache=7.5MiB(39169txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000009a8015d837a407bca8a5e07f0d30c9c473f209c0d86f4b8f1f143f6 height=65697 version=0x00000001 log2_work=50.247382 tx=75033 date='2010-07-12T08:48:40Z' progress=0.000050 cache=7.5MiB(39173txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000009eb2192f09d432ddb24c816dd01632ee3e194180bc340c7b6cd2608 height=65698 version=0x00000001 log2_work=50.247491 tx=75034 date='2010-07-12T08:49:29Z' progress=0.000050 cache=7.5MiB(39174txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000002ffd8c29154dd791f1670ed0e25a56888ac12a2c67b4b6b27f785ae height=65699 version=0x00000001 log2_work=50.247600 tx=75035 date='2010-07-12T08:49:35Z' progress=0.000050 cache=7.5MiB(39175txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000008d6dd6bfd4b1256bb9db390514e3505bebc32bedfd23576ce04fb50 height=65700 version=0x00000001 log2_work=50.247709 tx=75036 date='2010-07-12T08:51:05Z' progress=0.000050 cache=7.5MiB(39176txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000001e0d9103c6a04327a061a4a2a08e9ac9bc72c85ecd763a73217ac26 height=65701 version=0x00000001 log2_work=50.247818 tx=75038 date='2010-07-12T08:52:07Z' progress=0.000050 cache=7.5MiB(39178txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000070a076e92d20899fb27a1769f5f803be42c30cbd537678cf81b6018 height=65702 version=0x00000001 log2_work=50.247927 tx=75040 date='2010-07-12T08:56:00Z' progress=0.000050 cache=7.5MiB(39180txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000002b99aaef70f10fafefd462b97cefc89e96356aa03eb57386d76aae8 height=65703 version=0x00000001 log2_work=50.248036 tx=75042 date='2010-07-12T08:51:18Z' progress=0.000050 cache=7.5MiB(39182txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000719fef2148dd60efc623ce796741f557f4fa308dba57ba1416f86b4 height=65704 version=0x00000001 log2_work=50.248145 tx=75043 date='2010-07-12T08:49:30Z' progress=0.000050 cache=7.5MiB(39183txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000002d00f5138474225dfaa2d50356474cd1c5837234d85f7be2d356a1c height=65705 version=0x00000001 log2_work=50.248254 tx=75048 date='2010-07-12T09:02:10Z' progress=0.000050 cache=7.5MiB(39188txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000064d7f5174c150023d5981fcd05e886c273e757f228c3bb4434572ac height=65706 version=0x00000001 log2_work=50.248363 tx=75054 date='2010-07-12T09:06:37Z' progress=0.000050 cache=7.5MiB(39193txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000011a4286590f62f42cb7becc941f1ef1cd889ca7d899a3c1247c2d6 height=65707 version=0x00000001 log2_work=50.248472 tx=75056 date='2010-07-12T09:07:28Z' progress=0.000050 cache=7.5MiB(39195txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000714068e748637c0e2ce16547d23632e95ad5bb6ad6298e6f33d36c7 height=65708 version=0x00000001 log2_work=50.248580 tx=75057 date='2010-07-12T09:08:23Z' progress=0.000050 cache=7.5MiB(39196txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000009a02a45ce7d5f51d7632b1352210f1144ca05e10fa8d604c6446bba height=65709 version=0x00000001 log2_work=50.248689 tx=75058 date='2010-07-12T09:07:39Z' progress=0.000050 cache=7.5MiB(39197txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000074496808353ce74c4189451befe81cd75ff0f323aa0971c2d964c70 height=65710 version=0x00000001 log2_work=50.248798 tx=75061 date='2010-07-12T10:11:09Z' progress=0.000050 cache=7.5MiB(39200txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000a68fbfb78ede8135843d94f69cbbded26cc3d4a7248874612fd10ad height=65711 version=0x00000001 log2_work=50.248907 tx=75063 date='2010-07-12T09:12:27Z' progress=0.000050 cache=7.5MiB(39202txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000008f1e4faf7606dce08dab454d76e07d4e0ad1d1c207ce743fdd00564 height=65712 version=0x00000001 log2_work=50.249016 tx=75065 date='2010-07-12T09:15:18Z' progress=0.000050 cache=7.5MiB(39204txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000000f42a936e5412ae751b820046b2aac1098a6f41ebc772d366f72e25 height=65713 version=0x00000001 log2_work=50.249125 tx=75066 date='2010-07-12T09:17:15Z' progress=0.000050 cache=7.5MiB(39205txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000002c8372efa9b50a0821f3ace036c0ee58c0139e910fc1c3452eaac8 height=65714 version=0x00000001 log2_work=50.249233 tx=75069 date='2010-07-12T09:19:46Z' progress=0.000050 cache=7.5MiB(39208txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000003fec14980511e1f98c169b40e79f52221be592da979003e764212b3 height=65715 version=0x00000001 log2_work=50.249342 tx=75072 date='2010-07-12T09:23:00Z' progress=0.000050 cache=7.5MiB(39211txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000099c1dc7774c111e8c3c3123c5a112e04c02666010b2401f8457061c height=65716 version=0x00000001 log2_work=50.249451 tx=75073 date='2010-07-12T09:23:56Z' progress=0.000050 cache=7.5MiB(39212txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000077861b14338254e7a5b1349b96124aa11ed16f84705a11debb09e82 height=65717 version=0x00000001 log2_work=50.249560 tx=75074 date='2010-07-12T09:24:26Z' progress=0.000050 cache=7.5MiB(39213txo)
+2027-01-01T09:07:51Z [net] Requesting block 000000000745649d372678aa32845d99dbcb96e7834b815e267df8ddd010d623 (66038) peer=3
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=3
+2027-01-01T09:07:51Z [net] received: block (1247 bytes) peer=2
+2027-01-01T09:07:51Z [net] received block 00000000043e317726c1d9fb0bccc594ff3224df06ccf525e8833085eebffc66 peer=2
+2027-01-01T09:07:51Z [net] Requesting block 00000000092250010c7f8eb51258c14d6c03ead8a101b0de442b82c959271acb (66039) peer=2
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=2
+2027-01-01T09:07:51Z [net] received: block (439 bytes) peer=1
+2027-01-01T09:07:51Z [net] received block 0000000005d363f30d8b14a16484d09a1505f3069ecb705c457762d85302cfaf peer=1
+2027-01-01T09:07:51Z [net] Requesting block 00000000048240129acc22f1bb2224e98f62c09cdf1f06ba1cb7d7ebc2708a2c (66040) peer=1
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=1
+2027-01-01T09:07:51Z [net] received: block (216 bytes) peer=0
+2027-01-01T09:07:51Z [net] received block 0000000009cd69c974136356e90dee33a393f5f15e80d9e1ef49d2f6d4f3706f peer=0
+2027-01-01T09:07:51Z [net] Requesting block 0000000005feae10d2b79751ccf81bd2b4965f895715ec4ad6d1bf93c6cc064b (66041) peer=0
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=0
+2027-01-01T09:07:51Z [net] received: block (2556 bytes) peer=7
+2027-01-01T09:07:51Z [net] received block 0000000008d3fcb4d74d9447d8be1c38e7159783f53880dbf63af90d9101db45 peer=7
+2027-01-01T09:07:51Z [net] Requesting block 00000000064d036a61180f11fcac9890cdefed1a5da2c4300f53fab29f0a3cc8 (66042) peer=7
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=7
+2027-01-01T09:07:51Z [net] received: block (1598 bytes) peer=4
+2027-01-01T09:07:51Z [net] received block 000000000ac90b492c328462ec6641f79a66c638168df7bbdd6e6c211ebe91fa peer=4
+2027-01-01T09:07:51Z [net] Requesting block 0000000000e3f794e2b9a49fb03c4c7b5f3186b1825ac9e0b970436c718ad4bb (66043) peer=4
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=4
+2027-01-01T09:07:51Z [net] received: block (473 bytes) peer=1
+2027-01-01T09:07:51Z [net] received block 000000000ac1a9d6160d1fc5c8fc850636c6af09ca007357e1a4bc39ce4ae924 peer=1
+2027-01-01T09:07:51Z [net] Requesting block 00000000012ddb54ddd0a11f3fc366e5bd21914181efb44ecb844b1e17025112 (66044) peer=1
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=1
+2027-01-01T09:07:51Z [net] received: block (731 bytes) peer=7
+2027-01-01T09:07:51Z [net] received block 00000000016b4f1a50b4e4b140c04836939579bb19a6805917ed2b0d5b0fd269 peer=7
+2027-01-01T09:07:51Z [net] Requesting block 0000000008c641b104e0d4b35393099f7a5ef4560d9bc0230fccd01507bbe98b (66045) peer=7
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=7
+2027-01-01T09:07:51Z [net] received: block (216 bytes) peer=0
+2027-01-01T09:07:51Z [net] received block 000000000a723b228c4303e1c6d2065579af48655fd988eb44e6e8794add6eab peer=0
+2027-01-01T09:07:51Z [net] Requesting block 00000000045e7c07ae9f7eefcafa2f92f2e5203c32b4d08b7ca5a8d438bff2e2 (66046) peer=0
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=0
+2027-01-01T09:07:51Z [net] received: block (732 bytes) peer=2
+2027-01-01T09:07:51Z [net] received block 0000000005dd39d8c30879c8c6b216f04a81f06a96a6ef43fe7b356dc9313353 peer=2
+2027-01-01T09:07:51Z [net] Requesting block 0000000008251f89be1862397b054480851ed4c189331fadcd0a574ac8b29455 (66047) peer=2
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=2
+2027-01-01T09:07:51Z [net] received: block (474 bytes) peer=3
+2027-01-01T09:07:51Z [net] received block 000000000a0ae440678b264fb0fd60d13e82d9741cdb8f5d35d06058d11ab9a8 peer=3
+2027-01-01T09:07:51Z UpdateTip: new best=000000000a0ae440678b264fb0fd60d13e82d9741cdb8f5d35d06058d11ab9a8 height=65718 version=0x00000001 log2_work=50.249669 tx=75076 date='2010-07-12T09:24:50Z' progress=0.000050 cache=7.5MiB(39215txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000197a9083059b899ac6db3c3686545f914727810fd9f01c4409f38be height=65719 version=0x00000001 log2_work=50.249777 tx=75078 date='2010-07-12T09:26:42Z' progress=0.000050 cache=7.5MiB(39217txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000001ac784be1ea5a8319ea0c85b981538ab4ea7508b8238697fc81afd7 height=65720 version=0x00000001 log2_work=50.249886 tx=75081 date='2010-07-12T09:30:08Z' progress=0.000050 cache=7.5MiB(39220txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000060e0b041a295da0473274c134d23996a9cd0ef3e3535e28ecae5449 height=65721 version=0x00000001 log2_work=50.249995 tx=75082 date='2010-07-12T09:30:09Z' progress=0.000050 cache=7.5MiB(39221txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000490b09880b82fb56cc04abbc1315f24e22f800fba4cc70838ce852d height=65722 version=0x00000001 log2_work=50.250104 tx=75083 date='2010-07-12T09:29:48Z' progress=0.000050 cache=7.5MiB(39222txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000012628def2334efee9e5d501d38037b04ee54bf19e16e28ed49e437c height=65723 version=0x00000001 log2_work=50.250212 tx=75086 date='2010-07-12T09:32:13Z' progress=0.000050 cache=7.5MiB(39225txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000559be31f282756296f2f44f5cb44510d947aaca33cfd13ba49f7ca3 height=65724 version=0x00000001 log2_work=50.250321 tx=75089 date='2010-07-12T09:35:34Z' progress=0.000050 cache=7.5MiB(39228txo)
+2027-01-01T09:07:51Z [net] Requesting block 0000000000946952a916b5f98c5555dca6c6ac7f7ab2759483f6c5a9199eb4ee (66048) peer=3
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=3
+2027-01-01T09:07:51Z [net] received: block (731 bytes) peer=5
+2027-01-01T09:07:51Z [net] received block 0000000000cb5e4792fdd18b17795e0f03d402da1fb7c541c08618d84e3c1cc7 peer=5
+2027-01-01T09:07:51Z [net] Requesting block 0000000000b06088b0b330e29c6962372dd3ca683a0dfe0c6a88fead23b2ecdf (66049) peer=5
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=5
+2027-01-01T09:07:51Z [net] received: block (216 bytes) peer=1
+2027-01-01T09:07:51Z [net] received block 0000000006fa3d283b2d885c8b4c13f3992070b5adfca3350aa000f420894361 peer=1
+2027-01-01T09:07:51Z [net] Requesting block 00000000052ff5bc31e25531f5f3e16513f1e7415f12ceed30e363cd757a3582 (66050) peer=1
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=1
+2027-01-01T09:07:51Z [net] received: block (632 bytes) peer=0
+2027-01-01T09:07:51Z [net] received block 00000000084c45bd579acabbe3d8d5417e780d72e8245f5ea781b701d9838526 peer=0
+2027-01-01T09:07:51Z [net] Requesting block 0000000007f8244d1878a60e075ac36dd18a8d5fb11c7e549ccf3510e4d9f805 (66051) peer=0
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=0
+2027-01-01T09:07:51Z [net] received: block (216 bytes) peer=2
+2027-01-01T09:07:51Z [net] received block 0000000007dd93a769f4b146680ca8fb8431a3421b7dbaf9e97222a3ebfa0d7c peer=2
+2027-01-01T09:07:51Z [net] Requesting block 000000000916f5eeb43c6b97654a90acc83f6395402eba524516c019863cd828 (66052) peer=2
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=2
+2027-01-01T09:07:51Z [net] received: block (697 bytes) peer=7
+2027-01-01T09:07:51Z [net] received block 000000000a05afac04c21c982c84b96fb75b336aca1465c8493471fa9c3cd901 peer=7
+2027-01-01T09:07:51Z [net] Requesting block 0000000008174f9015bb1c3e552c672d9e2a22cf0b858dfc1d44dbdb78d02ded (66053) peer=7
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=7
+2027-01-01T09:07:51Z [net] received: block (732 bytes) peer=5
+2027-01-01T09:07:51Z [net] received block 00000000050c2b8fe9827cded539a484b67742f6eb6991c7a1715120ea680fd2 peer=5
+2027-01-01T09:07:51Z [net] Requesting block 00000000079e63d99fca8f125fbe5c3e97e2bc5b6edbc5111e938a5884b0f4a3 (66054) peer=5
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=5
+2027-01-01T09:07:51Z [net] received: block (732 bytes) peer=3
+2027-01-01T09:07:51Z [net] received block 00000000003722ff37de31f6d97b53e5ed04e8fe610db5b0007ff2ffefed0055 peer=3
+2027-01-01T09:07:51Z UpdateTip: new best=00000000003722ff37de31f6d97b53e5ed04e8fe610db5b0007ff2ffefed0055 height=65725 version=0x00000001 log2_work=50.250430 tx=75092 date='2010-07-12T09:37:33Z' progress=0.000050 cache=7.5MiB(39231txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000001947eedbc40cd6cc9c6b8ab4a1b52fa2a57985985215038684e03c7 height=65726 version=0x00000001 log2_work=50.250539 tx=75093 date='2010-07-12T09:37:54Z' progress=0.000050 cache=7.5MiB(39232txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000023059d0407ad21c23cf65f86782ec7d7194b0e23e5eb6f029f56909 height=65727 version=0x00000001 log2_work=50.250647 tx=75099 date='2010-07-12T09:40:35Z' progress=0.000050 cache=7.5MiB(39238txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000645f6fbb9890f9e038e68dec751e478358df1f6a669cce6ff48cb35 height=65728 version=0x00000001 log2_work=50.250756 tx=75101 date='2010-07-12T09:40:47Z' progress=0.000050 cache=7.5MiB(39240txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000000d90b882ab9c4ca6ae4f4b4b6afffc9c234f12b88f5a5ab9f4922d2 height=65729 version=0x00000001 log2_work=50.250865 tx=75102 date='2010-07-12T09:41:05Z' progress=0.000050 cache=7.5MiB(39241txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000000a70d84ec03eef58bdc5128003e6739be73723ae3becf1a1dfe480 height=65730 version=0x00000001 log2_work=50.250973 tx=75106 date='2010-07-12T09:42:20Z' progress=0.000050 cache=7.5MiB(39245txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000040a1b8629f0a469977a1c8e8aed19798df2f159ad785df47e47ff39 height=65731 version=0x00000001 log2_work=50.251082 tx=75107 date='2010-07-12T09:40:55Z' progress=0.000050 cache=7.5MiB(39246txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000397a27847dbe168472e0b02b82998b7c8acf48156f13fe28ee1dafc height=65732 version=0x00000001 log2_work=50.251191 tx=75108 date='2010-07-12T09:43:27Z' progress=0.000050 cache=7.5MiB(39247txo)
+2027-01-01T09:07:51Z [net] Requesting block 0000000004ac89ab79df6ab34685f2f4d46e9af74db3b1f9efdd609660248e45 (66055) peer=3
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=3
+2027-01-01T09:07:51Z [net] received: block (215 bytes) peer=5
+2027-01-01T09:07:51Z [net] received block 0000000005cdb45dda5f6e54b1e17617d5c7b1e050a49e0fd9842d339aa3b222 peer=5
+2027-01-01T09:07:51Z [net] Requesting block 0000000006fe06116175409073f49b8894d83f179ad944ccc8f61b4541995174 (66056) peer=5
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=5
+2027-01-01T09:07:51Z [net] received: block (733 bytes) peer=2
+2027-01-01T09:07:51Z [net] received block 00000000065427e92e505f4e6d85bbd90e9e59859e7b9a498281d91791517ede peer=2
+2027-01-01T09:07:51Z [net] Requesting block 0000000001974f106135d3675c6f35fe06e47737ac272b548fb4de4e83574f66 (66057) peer=2
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=2
+2027-01-01T09:07:51Z [net] received: block (733 bytes) peer=0
+2027-01-01T09:07:51Z [net] received block 000000000a9ab8e5922074e84165abfc45e7d9143c09e708859ad4b4c6de7de0 peer=0
+2027-01-01T09:07:51Z [net] Requesting block 000000000608b4e2aa379ad82930b4214b682eb330a62414172b11b35ef188dc (66058) peer=0
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=0
+2027-01-01T09:07:51Z [net] received: block (474 bytes) peer=3
+2027-01-01T09:07:51Z [net] received block 0000000006b00fd56e725d12b1ed01eda34b94b897b524f1bdf97f62f244aff7 peer=3
+2027-01-01T09:07:51Z UpdateTip: new best=0000000006b00fd56e725d12b1ed01eda34b94b897b524f1bdf97f62f244aff7 height=65733 version=0x00000001 log2_work=50.251300 tx=75110 date='2010-07-12T09:44:04Z' progress=0.000050 cache=7.5MiB(39249txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000089529ba5656e2fc8bc4d22400e687e5c60849d79362e6fd0f337405 height=65734 version=0x00000001 log2_work=50.251408 tx=75114 date='2010-07-12T09:47:07Z' progress=0.000050 cache=7.5MiB(39253txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000091b9df9da1a27cbc8a85497c4cc367e29d94e4e83b66c1fb788b307 height=65735 version=0x00000001 log2_work=50.251517 tx=75118 date='2010-07-12T09:50:42Z' progress=0.000050 cache=7.5MiB(39257txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000006329a31c14df77180269eeec8c3a90fd1a3cb7248989155792331ef height=65736 version=0x00000001 log2_work=50.251625 tx=75119 date='2010-07-12T09:50:59Z' progress=0.000050 cache=7.5MiB(39258txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000907cc14482a1355cf4f85659d68bb1959896e1189939ebab8fe8825 height=65737 version=0x00000001 log2_work=50.251734 tx=75122 date='2010-07-12T09:51:30Z' progress=0.000050 cache=7.5MiB(39261txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000009bca72b2a7de0b895c3e23f5595aa3810d0dfa4624b76563d88074e height=65738 version=0x00000001 log2_work=50.251843 tx=75123 date='2010-07-12T09:52:14Z' progress=0.000050 cache=7.5MiB(39262txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000004c094cf0f6d173d7a2d00a7dae71fd52bcbb2e92eae2074fcf18b98 height=65739 version=0x00000001 log2_work=50.251951 tx=75125 date='2010-07-12T09:54:14Z' progress=0.000050 cache=7.5MiB(39264txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000007481910aabdfa05eb09fc664cb0c0a10a424935f53c1161d7f865d3 height=65740 version=0x00000001 log2_work=50.252060 tx=75131 date='2010-07-12T09:59:12Z' progress=0.000050 cache=7.5MiB(39270txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000027a82792fcf90904bc1b7ce4af67180693b87889ed5bd6a9813dfbe height=65741 version=0x00000001 log2_work=50.252169 tx=75133 date='2010-07-12T09:59:55Z' progress=0.000050 cache=7.5MiB(39272txo)
+2027-01-01T09:07:51Z [net] Requesting block 0000000001ee5360f7b0fc061d42f9c62b68beaf641775944362d1ca640b2d20 (66059) peer=3
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=3
+2027-01-01T09:07:51Z [net] received: block (374 bytes) peer=7
+2027-01-01T09:07:51Z [net] received block 0000000008ead96955fc1be215e8fb8a4238bdf75a28dc04a52c638f5ae05ce6 peer=7
+2027-01-01T09:07:51Z [net] Requesting block 00000000066fd10237c23cba78a10a568421a7cd1eeb780b7301915991694849 (66060) peer=7
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=7
+2027-01-01T09:07:51Z [net] received: block (3057 bytes) peer=1
+2027-01-01T09:07:51Z [net] received block 000000000050d8f9c107c7a37b69ab254f6807ae5736167d8eddcb785bd412ef peer=1
+2027-01-01T09:07:51Z [net] Requesting block 0000000007e9426df14949982ba0a5099ddc76341c7e297c4badd75fa57bdb58 (66061) peer=1
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=1
+2027-01-01T09:07:51Z [net] received: block (473 bytes) peer=5
+2027-01-01T09:07:51Z [net] received block 00000000082660230b549bfef751f324f4318b3ace309b2e7cfcbc4eb87af7bb peer=5
+2027-01-01T09:07:51Z [net] Requesting block 000000000621f2bec1d91deada44903f308c8e1acee021fd31d303e1b66550bf (66062) peer=5
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=5
+2027-01-01T09:07:51Z [net] received: block (733 bytes) peer=0
+2027-01-01T09:07:51Z [net] received block 0000000000f4cc7a8d49e8a9e3c734b7ebe06452e7d3dfb4db281a541aa8bbf3 peer=0
+2027-01-01T09:07:51Z [net] Requesting block 0000000006b05af800cf20aeba2e6c947bb571fee8baa132923c683a1ee165bc (66063) peer=0
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=0
+2027-01-01T09:07:51Z [net] received: block (1473 bytes) peer=2
+2027-01-01T09:07:51Z [net] received block 0000000002e75836e6153ddbe5f22858bba0089adc58e3a6c24d217bc0730a55 peer=2
+2027-01-01T09:07:51Z [net] Requesting block 0000000007038bb9f88279fda12d4cd271c12f350e9d3b1c5763895295750e1a (66064) peer=2
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=2
+2027-01-01T09:07:51Z [net] received: block (1596 bytes) peer=3
+2027-01-01T09:07:51Z [net] received block 0000000000a92e14e5ef3f447776eeb1253bc8d5a2507a67d276817eee48f8bd peer=3
+2027-01-01T09:07:51Z UpdateTip: new best=0000000000a92e14e5ef3f447776eeb1253bc8d5a2507a67d276817eee48f8bd height=65742 version=0x00000001 log2_work=50.252277 tx=75140 date='2010-07-12T10:07:31Z' progress=0.000050 cache=7.5MiB(39277txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000a7ef562b3ef735347d7e80e0893e336f5c9b9f3ebf9383a71003561 height=65743 version=0x00000001 log2_work=50.252386 tx=75141 date='2010-07-12T10:07:49Z' progress=0.000050 cache=7.5MiB(39278txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000a6fd2efd847cee5ffd5d61d137666c273d8fa64f84498768b557621 height=65744 version=0x00000001 log2_work=50.252494 tx=75144 date='2010-07-12T10:09:50Z' progress=0.000050 cache=7.5MiB(39281txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000004305ec404b04dfb59e2f11e360ba59cad796a6efcc3e28cf54764ab height=65745 version=0x00000001 log2_work=50.252603 tx=75146 date='2010-07-12T10:11:22Z' progress=0.000050 cache=7.5MiB(39283txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000009cf5cb1cef90071e9ba1e8fd81f6e2b023e37795b13d91ce36cfe32 height=65746 version=0x00000001 log2_work=50.252711 tx=75149 date='2010-07-12T10:14:02Z' progress=0.000050 cache=7.5MiB(39286txo)
+2027-01-01T09:07:51Z [net] Requesting block 0000000001540dd8ac2aaee5f4d7792743e03ddd230462d97b120941548d5788 (66065) peer=3
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=3
+2027-01-01T09:07:51Z [net] received: block (474 bytes) peer=1
+2027-01-01T09:07:51Z [net] received block 0000000002954fce4ef8fe5b7110df9a85c28c8f8f05daa546d51c2d9c88e9d3 peer=1
+2027-01-01T09:07:51Z [net] Requesting block 00000000071300a6129451a28ff50ac1a9bd4efd1946cf747950b76d76da3a58 (66066) peer=1
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=1
+2027-01-01T09:07:51Z [net] received: block (1156 bytes) peer=7
+2027-01-01T09:07:51Z [net] received block 00000000000dcab18297f25a9e5406f7a08d5655c9eb90c14cf5491d5246f7d4 peer=7
+2027-01-01T09:07:51Z [net] Requesting block 0000000009e6e9695ece4958af72dfb0df86b47fd939e762846fde2d3cb8b99a (66067) peer=7
+2027-01-01T09:07:51Z [net] sending getdata (37 bytes) peer=7
+2027-01-01T09:07:51Z [net] received: block (474 bytes) peer=3
+2027-01-01T09:07:51Z [net] received block 000000000a42b29ccc70942181dd22d421414c31989993f206b0075727253fcc peer=3
+2027-01-01T09:07:51Z UpdateTip: new best=000000000a42b29ccc70942181dd22d421414c31989993f206b0075727253fcc height=65747 version=0x00000001 log2_work=50.252820 tx=75151 date='2010-07-12T10:15:24Z' progress=0.000050 cache=7.5MiB(39288txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000a082ed053c6aa4433a2333c664e821d1560ff9c673ba1adae46d413 height=65748 version=0x00000001 log2_work=50.252929 tx=75152 date='2010-07-12T10:16:29Z' progress=0.000050 cache=7.5MiB(39289txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000005fa8faba0344d44c9c805c00a5266b61a5c234b1e031131e4b23ccf height=65749 version=0x00000001 log2_work=50.253037 tx=75155 date='2010-07-12T10:18:59Z' progress=0.000050 cache=7.5MiB(39292txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000005ebb3437e17eb13ecfcf0bfe5a0047c0b1a684cd74a7c3d4ce38ba5 height=65750 version=0x00000001 log2_work=50.253146 tx=75156 date='2010-07-12T10:19:20Z' progress=0.000050 cache=7.5MiB(39293txo)
+2027-01-01T09:07:51Z UpdateTip: new best=00000000033b174fc42eb2c1980bbb7a1a95b6d452e6e8818fc48aa3d17805f2 height=65751 version=0x00000001 log2_work=50.253254 tx=75159 date='2010-07-12T10:23:26Z' progress=0.000050 cache=7.5MiB(39296txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000692c30daa7d4c33b1ee7287e126d78c4bc892688dd74ea5c5057534 height=65752 version=0x00000001 log2_work=50.253363 tx=75175 date='2010-07-12T10:35:35Z' progress=0.000050 cache=7.5MiB(39312txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000007ca1c981af892111f2d65931bff123fd8d84f0604af4ac059f5c54c height=65753 version=0x00000001 log2_work=50.253471 tx=75179 date='2010-07-12T10:37:34Z' progress=0.000050 cache=7.5MiB(39316txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000008cb94572bf90dbf5068c4ba2267fffae8b267ec08e821e4b7b711e6 height=65754 version=0x00000001 log2_work=50.253580 tx=75181 date='2010-07-12T10:32:17Z' progress=0.000050 cache=7.5MiB(39318txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000009fa96902c9b6cf19d56b1efd1c955a63e3b453703ef9553de85ce73 height=65755 version=0x00000001 log2_work=50.253688 tx=75183 date='2010-07-12T10:40:30Z' progress=0.000050 cache=7.5MiB(39320txo)
+2027-01-01T09:07:51Z UpdateTip: new best=000000000a67f122170c24d80b2ceda3bb1955027cc04dc7dc5792a2459774d2 height=65756 version=0x00000001 log2_work=50.253797 tx=75184 date='2010-07-12T10:40:44Z' progress=0.000050 cache=7.5MiB(39321txo)
+2027-01-01T09:07:51Z UpdateTip: new best=0000000003cc52442fde7c400380703cbf0eeb0d454c092db27b43a77b5625ce height=65757 version=0x00000001 log2_work=50.253905 tx=75185 date='2010-07-12T10:35:27Z' progress=0.000050 cache=7.5MiB(39322txo)
+2027-01-01T09:07:51Z http.01 thread exit
+2027-01-01T09:07:51Z http.09 thread exit
+2027-01-01T09:07:51Z mapport thread exit
+2027-01-01T09:07:51Z http.10 thread exit
+2027-01-01T09:07:51Z http.08 thread exit
+2027-01-01T09:07:51Z http.03 thread exit
+2027-01-01T09:07:51Z http.11 thread exit
+2027-01-01T09:07:51Z http.06 thread exit
+2027-01-01T09:07:51Z http.00 thread exit
+2027-01-01T09:07:51Z http.07 thread exit
+2027-01-01T09:07:51Z http.04 thread exit
+2027-01-01T09:07:51Z http.05 thread exit
+2027-01-01T09:07:51Z http.12 thread exit
+2027-01-01T09:07:51Z http.02 thread exit
+2027-01-01T09:07:52Z http.13 thread exit
+2027-01-01T09:07:52Z http.15 thread exit
+2027-01-01T09:07:52Z torcontrol thread exit
+2027-01-01T09:07:52Z addcon thread exit
+2027-01-01T09:07:52Z opencon thread exit
+2027-01-01T09:07:52Z http.14 thread exit
+2027-01-01T09:07:52Z net thread exit
+2027-01-01T09:07:52Z UpdateTip: new best=000000000601c0c61b1a04851a355d1696e4b94e39a5917dae8ce90665e25b06 height=65758 version=0x00000001 log2_work=50.254014 tx=75186 date='2010-07-12T10:41:37Z' progress=0.000050 cache=7.5MiB(39323txo)
+2027-01-01T09:07:52Z msghand thread exit
+2027-01-01T09:07:52Z Shutdown in progress...
+2027-01-01T09:07:52Z http thread exit
+2027-01-01T09:07:52Z [net] Flushed 5780 addresses to peers.dat 23ms
+2027-01-01T09:07:52Z DumpAnchors: Flush 0 outbound block-relay-only peer addresses to anchors.dat started
+2027-01-01T09:07:52Z DumpAnchors: Flush 0 outbound block-relay-only peer addresses to anchors.dat completed (0.02s)
+2027-01-01T09:07:52Z [net] Stopping node, disconnecting peer=0
+2027-01-01T09:07:52Z [net] Resetting socket for peer=0
+2027-01-01T09:07:52Z [net] Cleared nodestate for peer=0
+2027-01-01T09:07:52Z [net] Stopping node, disconnecting peer=1
+2027-01-01T09:07:52Z [net] Resetting socket for peer=1
+2027-01-01T09:07:52Z [net] Cleared nodestate for peer=1
+2027-01-01T09:07:52Z [net] Stopping node, disconnecting peer=2
+2027-01-01T09:07:52Z [net] Resetting socket for peer=2
+2027-01-01T09:07:52Z [net] Cleared nodestate for peer=2
+2027-01-01T09:07:52Z [net] Stopping node, disconnecting peer=3
+2027-01-01T09:07:52Z [net] Resetting socket for peer=3
+2027-01-01T09:07:52Z [net] Cleared nodestate for peer=3
+2027-01-01T09:07:52Z [net] Stopping node, disconnecting peer=4
+2027-01-01T09:07:52Z [net] Resetting socket for peer=4
+2027-01-01T09:07:52Z [net] Cleared nodestate for peer=4
+2027-01-01T09:07:52Z [net] Stopping node, disconnecting peer=5
+2027-01-01T09:07:52Z [net] Resetting socket for peer=5
+2027-01-01T09:07:52Z [net] Cleared nodestate for peer=5
+2027-01-01T09:07:52Z [net] Stopping node, disconnecting peer=6
+2027-01-01T09:07:52Z [net] Resetting socket for peer=6
+2027-01-01T09:07:52Z [net] Cleared nodestate for peer=6
+2027-01-01T09:07:52Z [net] Stopping node, disconnecting peer=7
+2027-01-01T09:07:52Z [net] Resetting socket for peer=7
+2027-01-01T09:07:52Z [net] Cleared nodestate for peer=7
+2027-01-01T09:07:52Z scheduler thread exit
+2027-01-01T09:07:52Z Writing 0 mempool transactions to file...
+2027-01-01T09:07:52Z Writing 0 unbroadcast transactions to file.
+2027-01-01T09:07:52Z Dumped mempool: 0.000s to copy, 0.020s to dump, 27 bytes dumped to file
+2027-01-01T09:07:52Z prevout.03 thread exit
+2027-01-01T09:07:52Z prevout.07 thread exit
+2027-01-01T09:07:52Z prevout.00 thread exit
+2027-01-01T09:07:52Z prevout.02 thread exit
+2027-01-01T09:07:52Z prevout.05 thread exit
+2027-01-01T09:07:52Z prevout.01 thread exit
+2027-01-01T09:07:52Z prevout.04 thread exit
+2027-01-01T09:07:52Z prevout.06 thread exit
+2027-01-01T09:07:53Z Shutdown done
